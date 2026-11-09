@@ -30,6 +30,8 @@ export interface ReportContext {
   base: string;
   head: string;
   lang: LanguageConfig;
+  /** Duracao observada da ultima suite completa; opcional, em segundos. */
+  fullSuiteDurationSeconds?: number | null;
 }
 
 export interface JsonStep {
@@ -48,6 +50,12 @@ export interface JsonReport {
   language: string;
   mode: Selection["mode"];
   summary: { selected: number; total: number; saved_percent: number };
+  metrics: {
+    full_suite_baseline_seconds: number | null;
+    estimated_selective_seconds: number | null;
+    estimated_time_saved_seconds: number | null;
+    estimate_method: "equal_average_test_duration" | "unavailable";
+  };
   changes: Array<{ status: string; path: string; old_path: string | null }>;
   rules: Array<{ rule: string; path: string; detail: string; full_suite: boolean }>;
   rules_triggered: Record<string, number>;
@@ -102,6 +110,9 @@ export function buildReport(selection: Selection, ctx: ReportContext): JsonRepor
   const counts: Record<string, number> = {};
   for (const h of selection.hits) counts[h.rule] = (counts[h.rule] ?? 0) + 1;
   const rulesTriggered = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => compare(a, b)));
+  const baseline = ctx.fullSuiteDurationSeconds;
+  const baselineSeconds = typeof baseline === "number" && Number.isFinite(baseline) && baseline > 0 ? baseline : null;
+  const estimatedSelective = baselineSeconds === null ? null : Math.round((baselineSeconds * selected.length) / Math.max(total, 1));
 
   return {
     tool: "test-graph-selector",
@@ -111,6 +122,12 @@ export function buildReport(selection: Selection, ctx: ReportContext): JsonRepor
     language: ctx.lang.name,
     mode: selection.mode,
     summary: { selected: selected.length, total, saved_percent: saved },
+    metrics: {
+      full_suite_baseline_seconds: baselineSeconds,
+      estimated_selective_seconds: estimatedSelective,
+      estimated_time_saved_seconds: baselineSeconds === null ? null : Math.max(0, baselineSeconds - (estimatedSelective ?? 0)),
+      estimate_method: baselineSeconds === null ? "unavailable" : "equal_average_test_duration",
+    },
     changes: selection.changes.map((c) => ({ status: c.status, path: c.path ?? c.repoPath, old_path: c.oldPath ?? c.oldRepoPath })),
     rules: selection.hits.map((h) => ({ ...h, full_suite: isFullSuite(h) })),
     rules_triggered: rulesTriggered,
@@ -155,6 +172,12 @@ export function renderText(r: JsonReport): string {
   if (r.rules.length === 0) lines.push("  (nenhuma)");
   lines.push("");
   lines.push(headline(r));
+  if (r.metrics.full_suite_baseline_seconds !== null) {
+    lines.push(
+      `Tempo estimado: ${r.metrics.estimated_selective_seconds}s selecionando; ${r.metrics.estimated_time_saved_seconds}s poupados ` +
+        `(baseline completo ${r.metrics.full_suite_baseline_seconds}s, estimativa proporcional por quantidade de testes).`,
+    );
+  }
   if (r.tests.length > 0) {
     lines.push("");
     lines.push("Testes selecionados e por que:");
@@ -183,6 +206,12 @@ export function renderMarkdown(r: JsonReport): string {
   lines.push("");
   const triggered = Object.entries(r.rules_triggered).map(([k, v]) => `\`${k}\` ×${v}`);
   lines.push(`Regras disparadas: ${triggered.length ? triggered.join(", ") : "nenhuma"}`);
+  if (r.metrics.full_suite_baseline_seconds !== null) {
+    lines.push(
+      `Tempo estimado: ${r.metrics.estimated_selective_seconds}s seletivos; ${r.metrics.estimated_time_saved_seconds}s poupados ` +
+        `(baseline ${r.metrics.full_suite_baseline_seconds}s; proporcional à quantidade de testes).`,
+    );
+  }
   lines.push("");
   if (r.tests.length > 0) {
     lines.push("| Teste | Motivo | Cadeia de dependencias |");

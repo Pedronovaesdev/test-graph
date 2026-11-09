@@ -74,7 +74,13 @@ function cmdSelect(args: Args): void {
   const baseGraph = baseGraphFile ? DependencyGraph.fromJson(baseGraphFile, "base") : null;
 
   const selection = selectTests(changes, lang, allTests, headGraph, baseGraph);
-  const report = buildReport(selection, { base, head, lang });
+  const baselineRaw = process.env.FULL_SUITE_DURATION_SECONDS;
+  const baselineValue = baselineRaw ? Number(baselineRaw) : null;
+  const fullSuiteDurationSeconds = baselineValue !== null && Number.isFinite(baselineValue) && baselineValue > 0 ? baselineValue : null;
+  if (baselineRaw && fullSuiteDurationSeconds === null) {
+    process.stderr.write("test-graph-selector: aviso: FULL_SUITE_DURATION_SECONDS deve ser um numero positivo; estimativa de tempo omitida.\n");
+  }
+  const report = buildReport(selection, { base, head, lang, fullSuiteDurationSeconds });
   const rendered = { text: renderText(report), json: renderJson(report), md: renderMarkdown(report) };
 
   const outDir = optional(args, "out-dir");

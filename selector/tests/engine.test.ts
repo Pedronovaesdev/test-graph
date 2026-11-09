@@ -136,6 +136,38 @@ describe("selectTests", () => {
     expect(selectedTests(s)).toEqual(["src/test/java/CheckoutTest.java"]);
   });
 
+  it.each([
+    "src/main/java/model/BaseEntity.java",
+    "src/main/java/model/Order.java",
+    "src/main/java/dto/OrderDto.java",
+  ])("java: alteracao em classe abstrata, entidade ou DTO alcanca testes consumidores: %s", (changedFile) => {
+    const g = graph([
+      "src/main/java/model/BaseEntity.java contains src/main/java/model/BaseEntity.java#BaseEntity",
+      "src/main/java/model/Order.java contains src/main/java/model/Order.java#Order",
+      "src/main/java/model/Order.java#Order extends src/main/java/model/BaseEntity.java#BaseEntity",
+      "src/main/java/dto/OrderDto.java contains src/main/java/dto/OrderDto.java#OrderDto",
+      "src/main/java/service/OrderService.java contains src/main/java/service/OrderService.java#OrderService",
+      "src/main/java/service/OrderService.java#OrderService references src/main/java/model/Order.java#Order",
+      "src/main/java/service/OrderService.java#OrderService references src/main/java/dto/OrderDto.java#OrderDto",
+      "src/test/java/OrderServiceTest.java calls src/main/java/service/OrderService.java#OrderService",
+    ]);
+    const test = "src/test/java/OrderServiceTest.java";
+    const s = selectTests([change("M", changedFile)], java, [test], g);
+    expect(selectedTests(s)).toEqual([test]);
+  });
+
+  it("java em monorepo seleciona somente testes relacionados ao modulo alterado", () => {
+    const changed = "services/orders/src/main/java/OrderService.java";
+    const ordersTest = "services/orders/src/test/java/OrderServiceTest.java";
+    const catalogTest = "services/catalog/src/test/java/CatalogServiceTest.java";
+    const g = graph([
+      `${ordersTest} calls ${changed}`,
+      "services/catalog/src/test/java/CatalogServiceTest.java calls services/catalog/src/main/java/CatalogService.java",
+    ]);
+    const s = selectTests([change("M", changed)], java, [ordersTest, catalogTest], g);
+    expect(selectedTests(s)).toEqual([ordersTest]);
+  });
+
   it.each(["src/test/java/CalculatorTests.java", "src/test/java/TestCalculator.java"])(
     "reconhece convencao de teste Java: %s",
     (testFile) => {
@@ -278,6 +310,19 @@ describe("relatorio", () => {
       "tests/cart.test.ts --importa--> src/services/cart.ts --importa--> src/utils/math.ts [alterado em src/utils/math.ts]",
     );
     expect(r.command).toBe("npx jest --ci --passWithNoTests --runTestsByPath tests/cart.test.ts tests/math.test.ts");
+  });
+
+  it("estima tempo poupado usando baseline informado e explicita o metodo", () => {
+    const s = selectTests([change("M", "src/utils/math.ts")], ts, TESTS, demo());
+    const r = buildReport(s, { ...ctx, fullSuiteDurationSeconds: 600 });
+    expect(r.metrics).toEqual({
+      full_suite_baseline_seconds: 600,
+      estimated_selective_seconds: 400,
+      estimated_time_saved_seconds: 200,
+      estimate_method: "equal_average_test_duration",
+    });
+    expect(renderText(r)).toContain("200s poupados");
+    expect(renderMarkdown(r)).toContain("200s poupados");
   });
 
   it("java usa nomes de classe no comando", () => {
