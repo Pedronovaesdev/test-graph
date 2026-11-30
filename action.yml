@@ -69,14 +69,10 @@ runs:
         PROJECT: ${{ inputs.project }}
         LANG_INPUT: ${{ inputs.lang }}
         GRAPHIFY_VERSION: ${{ inputs.graphify-version }}
+        TOOL_DIR: ${{ github.action_path }}
       run: |
-        key="$(
-          {
-            git rev-parse "$HEAD_REF^{tree}"
-            printf '%s\n' "$PROJECT" "$LANG_INPUT" "$GRAPHIFY_VERSION" "${ImageOS:-}" "${ImageVersion:-}" "$(node --version 2>/dev/null || true)"
-            cat "$GITHUB_ACTION_PATH/selector/dist/cli.js" "$GITHUB_ACTION_PATH"/selector/languages/*.yml
-          } | git hash-object --stdin
-        )"
+        # QUAL-02: logica centralizada em tree-key.sh
+        key="$(bash "$GITHUB_ACTION_PATH/selector/bin/tree-key.sh")"
         echo "key=tgs-tested-${{ runner.os }}-$key" >> "$GITHUB_OUTPUT"
 
     - name: Procurar a arvore entre as ja testadas
@@ -138,30 +134,20 @@ runs:
       shell: bash
       env:
         INPUT_BASE: ${{ inputs.base }}
-        EVENT_NAME: ${{ github.event_name }}
-        PR_BASE: ${{ github.event.pull_request.base.sha }}
-        GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-        PUSH_BEFORE: ${{ github.event.before }}
+        CI_PROVIDER: github
+        GITHUB_EVENT_NAME: ${{ github.event_name }}
+        GITHUB_EVENT_PULL_REQUEST_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        GITHUB_EVENT_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        GITHUB_EVENT_BEFORE: ${{ github.event.before }}
       run: |
-        base="$INPUT_BASE"
-        if [ -z "$base" ]; then
-          case "$EVENT_NAME" in
-            pull_request|pull_request_target) base="$PR_BASE" ;;
-            merge_group) base="$GROUP_BASE" ;;   # todos os PRs do grupo, nao so o ultimo commit
-            *) base="$PUSH_BEFORE" ;;
-          esac
+        # QUAL-02: logica centralizada em resolve-base.sh
+        source "$GITHUB_ACTION_PATH/selector/bin/resolve-base.sh"
+        resolve_base
+        if [ -n "$TGS_FULL_REASON" ]; then
+          echo "::warning::$TGS_FULL_REASON: rodando a suite completa."
+          echo "full=$TGS_FULL_REASON" >> "$GITHUB_OUTPUT"
         fi
-        [ "$base" = "0000000000000000000000000000000000000000" ] && base=""
-        # Sem base confiavel nao ha como saber o que mudou: suite completa.
-        # (Comparar com HEAD~1 deixaria de fora os outros commits do push.)
-        if [ -z "$base" ]; then
-          echo "::warning::Sem commit de comparacao (push de branch nova?): rodando a suite completa."
-          echo "full=sem commit de comparacao (push de branch nova?)" >> "$GITHUB_OUTPUT"
-        elif ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-          echo "::warning::Commit base '$base' fora do clone (use actions/checkout com fetch-depth: 0): rodando a suite completa."
-          echo "full=commit base $base fora do clone (checkout raso?)" >> "$GITHUB_OUTPUT"
-        fi
-        echo "sha=$base" >> "$GITHUB_OUTPUT"
+        echo "sha=$TGS_BASE_SHA" >> "$GITHUB_OUTPUT"
 
     - name: Testes seletivos
       id: run
