@@ -59,6 +59,44 @@ caso "selecao acima de TGS_HOOK_MAX_TESTS" ok "passam do limite" \
 caso "indexador ausente nao trava o push" ok "nao encontrado" "$BUG" GRAPHIFY=/nao/existe/graphify
 caso "TGS_SKIP=1 pula o hook" ok "hook ignorado" "$BUG" TGS_SKIP=1
 
+# Arvore suja depois do commit: o aviso nao bloqueia o push.
+# coverage/ vem do .gitignore copiado de demo/ts-project.
+AVISO="aviso: ha mudancas nao commitadas; os testes rodam com elas, nao exatamente com o commit enviado"
+if git -C "$REPO" check-ignore -q -- coverage/local.txt; then
+  echo "ok   coverage/ ignorado no repositorio temporario" >&2
+else
+  echo "FALHOU: coverage/ nao esta ignorado no repositorio temporario" >&2
+  failures=$((failures + 1))
+fi
+
+# caso_arvore <nome> <aviso: sim|nao> <comando que suja a arvore depois do commit>
+caso_arvore() {
+  local name="$1" want_warn="$2" dirty="$3" branch got has_warn
+  n=$((n + 1))
+  branch="caso-$n"
+  git -C "$REPO" checkout -q -b "$branch" main
+  commit_change "$REPO" "$name" "echo '# notas' > NOTAS.md"
+  if [[ -n "$dirty" ]]; then
+    (cd "$REPO" && eval "$dirty")
+  fi
+  if (cd "$REPO" && git push -q origin "$branch") >"$LOG" 2>&1; then got=ok; else got=bloqueado; fi
+  rm -f "$REPO/local-notes.txt"
+  rm -rf "$REPO/coverage"
+  git -C "$REPO" checkout -q main
+  if grep -qF -- "$AVISO" "$LOG"; then has_warn=sim; else has_warn=nao; fi
+  if [[ "$got" == "ok" && "$has_warn" == "$want_warn" ]]; then
+    echo "ok   $n. $name: $got, aviso=$has_warn" >&2
+  else
+    echo "FALHOU $n. $name: esperado ok com aviso=$want_warn, veio $got aviso=$has_warn" >&2
+    sed 's/^/       | /' "$LOG" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+caso_arvore "arquivo nao rastreado avisa e o push segue" sim "echo notas > local-notes.txt"
+caso_arvore "somente arquivo ignorado nao avisa" nao "mkdir -p coverage && echo x > coverage/local.txt"
+caso_arvore "working tree limpa nao avisa" nao ""
+
 # O bloqueio vale de verdade: a branch com bug nao chegou ao remoto.
 if git -C "$REMOTE" rev-parse --verify --quiet refs/heads/caso-2 >/dev/null; then
   echo "FALHOU: caso-2 (bug) chegou ao remoto" >&2
