@@ -1,131 +1,216 @@
-# README de Implantação — QUAL-01 e QUAL-02 (`test-graph-selector`)
+# Guia de Implantação — `test-graph-selector`
 
-Documento com o resumo técnico, pré-requisitos, passos de implantação e validação das melhorias **QUAL-01** e **QUAL-02** aplicadas ao projeto `test-graph-selector`.
-
----
-
-## 1. Visão Geral das Alterações
-
-### QUAL-01 — Ampliação dos testes automatizados (CLI, comandos e scripts)
-- **CLI testável (`selector/src/cli.ts` e `selector/dist/cli.js`):**
-  - Exportadas as funções `parseArgs` e `main`, mantendo a execução automática protegida por `if (require.main === module)`.
-  - Recompilado o bundle versionado `selector/dist/cli.js` (exigido pela verificação do CI).
-- **Novas suítes de testes unitários (`selector/tests/`):**
-  - `cli.test.ts`: parsing de argumentos, subcomandos (`select`, `needs-base`, `query`, `full-command`), códigos de saída e execução direta do bundle `dist/cli.js`.
-  - `command.test.ts`: geração de comandos (`testCommand`) com quoting para caracteres especiais, marcadores (`{files}`, `{files_comma}`, `{classes}`, `{each_file:...}`, `{each_class:...}`), `cwd` em monorepo e validações de `loadLanguage`.
-  - `glob.test.ts`: casos de borda de `globRegex` e `matches`.
-  - `report.test.ts`: geração de relatórios (`explain`, `commandFor`, `buildReport`), formatação em texto/JSON/Markdown e escape de `|` em tabelas Markdown.
-  - `rules.test.ts`: cobertura das regras de classificação (`classify`), `dataDirFor` e `isFullSuite`.
-- **Testes automatizados e lint para scripts shell:**
-  - `selector/tests/scripts.test.sh`: testa `resolve-base.sh`, `tree-key.sh`, `select-tests.sh` (validação de argumentos, `--full-suite` e fluxo ponta a ponta com mock do `graphify`), `install-hook.sh` e `pre-push.sh`.
-  - `selector/package.json`: adicionado o script `"test:scripts": "bash tests/scripts.test.sh"`.
-  - `.github/workflows/selective-tests.yml`: adicionados os passos `npm run test:scripts` e `shellcheck -x -S warning` no job `tool-tests`.
-
-### QUAL-02 — Redução da duplicação (base de comparação e chave de árvore)
-- **`selector/bin/resolve-base.sh`:** centraliza a detecção automática de provedor (`github` / `gitlab`), resolução da base por tipo de evento (`pull_request`, `pull_request_target`, `merge_group`, `push`, `CI_MERGE_REQUEST_DIFF_BASE_SHA`, `CI_COMMIT_BEFORE_SHA`), tratamento de SHA nulo (`0000...`), tentativa de `git fetch` no GitLab e retorno padronizado para fallback de suíte completa.
-- **`selector/bin/tree-key.sh`:** centraliza o cálculo determinístico da chave de árvore já testada (tree do Git, projeto, linguagem, versão do `graphify`, Node, arquivos de configuração e variáveis de ambiente do runner).
-- **Integração nos consumidores:**
-  - `action.yml`: utiliza `tree-key.sh` e `resolve-base.sh`.
-  - `ci/gitlab/run.sh`: utiliza `tree-key.sh` e `resolve-base.sh`.
-  - `.github/workflows/selective-tests.yml`: utiliza `resolve-base.sh`, eliminando também o fallback divergente para `HEAD~1` (passando a usar `--full-suite` quando não há base confiável) e garantindo permissão de execução com `chmod +x selector/bin/*.sh`.
+Este guia descreve os pré-requisitos, formas de implantação (GitHub Actions, GitLab CI, outros CIs e ambiente local), configuração e validação do **test-graph-selector**.
 
 ---
 
-## 2. Pré-requisitos de Ambiente
+## 1. Pré-requisitos
 
-- **Node.js** `>= 18` e **npm**
-- **Git** e **Bash** (Linux, macOS ou Git Bash no Windows — necessários para os scripts shell e `scripts.test.sh`)
-- **ShellCheck** (opcional localmente; executado automaticamente no CI em `ubuntu-latest`)
+Para implantar e executar o seletor em qualquer ambiente, são necessários:
 
----
-
-## 3. Passo a Passo de Implantação e Build
-
-1. **Obter as alterações na branch de destino:**
-   Após o merge do Pull Request na branch `main` (ou checkout da branch do PR), acesse a pasta do seletor:
-   ```bash
-   cd selector
-   ```
-
-2. **Instalar dependências:**
-   ```bash
-   npm ci
-   ```
-
-3. **Validar tipos e gerar o bundle de distribuição (`dist/cli.js`):**
-   ```bash
-   npm run build
-   ```
-   > **Nota:** Sempre que `selector/src/` for alterado, o arquivo `selector/dist/cli.js` precisa ser recompilado e commitado, pois a GitHub Action e o template de GitLab consomem o bundle pronto sem rodar `npm ci`.
-
-4. **Garantir permissão de execução dos scripts shell (em ambientes Unix):**
-   ```bash
-   chmod +x ../select-tests.sh bin/*.sh tests/scripts.test.sh ../ci/gitlab/run.sh
-   ```
+- **Git** com histórico completo no clone (obrigatório para o `git diff base...head` funcionar):
+  - No GitHub Actions: `fetch-depth: 0`
+  - No GitLab CI: `GIT_DEPTH: "0"`
+- **Bash** (Linux, macOS ou Git Bash no Windows)
+- **Node.js `>= 18`**
+- **Python `>= 3.10`** com módulo `venv` para o indexador AST (`graphifyy==0.9.90`, listado em `requirements.txt`)
+- **Toolchain do projeto testado** (ex.: Node/Jest/Vitest, Java 17+ com Maven/Gradle ou Python com pytest)
 
 ---
 
-## 4. Verificação Pós-Implantação
+## 2. Implantação no GitHub Actions
 
-Execute os comandos abaixo para validar a implantação:
+A forma mais direta de implantar no GitHub é usar a Action composta (`action.yml`) deste repositório.
 
-1. **Testes unitários e de integração em TypeScript (Jest):**
-   ```bash
-   cd selector
-   npm test -- --ci
-   ```
-   *(Resultado esperado: 11 suítes aprovadas, 136 testes passando.)*
+Crie ou atualize o workflow `.github/workflows/tests.yml` no repositório de destino:
 
-2. **Checagem estrita de tipos (código-fonte e testes):**
-   ```bash
-   npx tsc --noEmit
-   ```
+```yaml
+name: Testes seletivos
 
-3. **Testes dos scripts shell (Linux/macOS/Git Bash):**
-   ```bash
-   npm run test:scripts
-   ```
-   *(Resultado esperado: 47 verificações aprovadas.)*
+on:
+  pull_request:
+  push:
+    branches: [main]
 
-4. **Lint dos scripts shell (na raiz do repositório):**
-   ```bash
-   shellcheck -x -S warning selector/bin/*.sh selector/tests/scripts.test.sh ci/gitlab/run.sh demo/compare.sh demo/hook-test.sh demo/prove-safety.sh select-tests.sh
-   ```
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-5. **Conferência do bundle versionado:**
-   ```bash
-   git diff --exit-code -- selector/dist/cli.js
-   ```
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # obrigatório para comparar base...head
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # Para Java, adicione actions/setup-java; para Python, actions/setup-python.
+      - run: npm ci # dependências do projeto analisado
+
+      - id: tgs
+        uses: Pedronovaesdev/test-graph@v1
+        with:
+          dry-run: "false" # use "true" inicialmente para validar sem bloquear
+```
+
+### Principais parâmetros da Action
+
+| Entrada | Padrão | Descrição |
+|---|---|---|
+| `base` | automático | Commit de comparação (`pull_request`, `merge_group` ou `before` do push). Sem base confiável, executa a suíte completa |
+| `head` | `HEAD` | Commit analisado |
+| `project` | `.` | Subdiretório do projeto (para monorepos) |
+| `lang` | autodetectado | `typescript`, `angular`, `vitest`, `java`, `java-gradle`, `python` ou caminho de um `.yml` próprio |
+| `dry-run` | `false` | `true` apenas seleciona e gera relatório sem executar os testes |
+| `graphify-version` | `0.9.90` | Versão do pacote PyPI `graphifyy` |
+| `cache` | `true` | Reaproveita a extração AST entre execuções |
+| `skip-tested-tree` | `false` | `true` pula a execução se o mesmo conteúdo (`git tree`) e configuração já tiverem passado |
+
+Saídas expostas: `mode` (`selective`, `full`, `none`, `fail-safe`, `skipped`), `selected`, `total` e `report` (caminho do `report.json`). O resumo também é publicado automaticamente no **Job Summary**.
 
 ---
 
-## 5. Validação em CI/CD
+## 3. Implantação no GitLab CI
 
-No repositório no GitHub, a implantação é validada automaticamente pelos workflows a cada `pull_request` e `push` na `main`:
-- **`Selective tests`:**
-  - `tool-tests`: executa `npm ci`, `npm test -- --ci`, `npm run build`, verificação de `dist/cli.js`, `npm run test:scripts` e `shellcheck`.
-  - `full-suite`, `selective` e `compare`: validam os projetos demo utilizando a resolução de base centralizada.
-- **`Action self-test`:** valida a execução real de `action.yml`, `ci/gitlab/run.sh` e `selector/bin/pre-push.sh`.
-- **SonarQube Cloud:** valida qualidade, confiabilidade e ausência de duplicação acima do limite configurado.
+No arquivo `.gitlab-ci.yml` do projeto alvo, inclua o template `ci/gitlab/test-graph-selector.yml` e estenda `.test-graph-selector`:
+
+```yaml
+include:
+  - remote: "https://raw.githubusercontent.com/Pedronovaesdev/test-graph/v1/ci/gitlab/test-graph-selector.yml"
+
+testes:
+  extends: .test-graph-selector
+  image: node:20 # requer Node 18+, python3 com venv, git e bash
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq python3-venv
+    - npm ci # dependências do projeto analisado
+  variables:
+    TGS_PROJECT: "."             # pasta do projeto (monorepo)
+    TGS_LANG: ""                 # vazio = autodetecta
+    TGS_DRY_RUN: "false"         # "true" = apenas simula e gera relatório
+    TGS_SKIP_TESTED_TREE: "false"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+```
+
+> **Importante:** instale as dependências do projeto em `before_script:` e não sobrescreva `script:`. Os relatórios são publicados como artefatos em `tgs-report/` e as variáveis `TGS_MODE`, `TGS_SELECTED` e `TGS_TOTAL` são exportadas via dotenv (`tgs-report/tgs.env`).
 
 ---
 
-## 6. Inventário de Arquivos da Entrega
+## 4. Implantação em Outros Provedores de CI (Jenkins, Bitbucket, etc.)
 
-- **Criados:**
-  - `README_IMPLANTACAO.md`
-  - `selector/bin/resolve-base.sh`
-  - `selector/bin/tree-key.sh`
-  - `selector/tests/cli.test.ts`
-  - `selector/tests/command.test.ts`
-  - `selector/tests/glob.test.ts`
-  - `selector/tests/report.test.ts`
-  - `selector/tests/rules.test.ts`
-  - `selector/tests/scripts.test.sh`
-- **Modificados:**
-  - `.github/workflows/selective-tests.yml`
-  - `action.yml`
-  - `ci/gitlab/run.sh`
-  - `selector/dist/cli.js`
-  - `selector/package.json`
-  - `selector/src/cli.ts`
+Em qualquer pipeline que possua Node 18+, Python 3.10+, Git e Bash:
+
+```bash
+python3 -m venv /tmp/tgs-venv
+/tmp/tgs-venv/bin/pip install --quiet graphifyy==0.9.90
+git clone --depth 1 --branch v1 https://github.com/Pedronovaesdev/test-graph.git /tmp/test-graph
+
+GRAPHIFY=/tmp/tgs-venv/bin/graphify TGS_NO_BUILD=1 \
+  /tmp/test-graph/select-tests.sh --base origin/main --head HEAD
+```
+
+> O arquivo compilado `selector/dist/cli.js` já vai pronto no repositório; por isso, `TGS_NO_BUILD=1` dispensa rodar `npm install` ou `npm run build` no pipeline consumidor.
+
+---
+
+## 5. Implantação Local e Uso como CLI / Hook de Pre-Push
+
+### Execução local via repositório
+
+```bash
+git clone https://github.com/Pedronovaesdev/test-graph.git
+cd test-graph
+pip install -r requirements.txt
+
+# Simulação sem rodar testes
+./select-tests.sh --project /caminho/do/projeto --base origin/main --dry-run
+
+# Execução completa da seleção + testes
+./select-tests.sh --project /caminho/do/projeto --base origin/main
+```
+
+Os relatórios gerados ficam em `<projeto>/.selector-out/` (`report.txt`, `report.json`, `report.md`, `selected-tests.txt`, `command.txt` e `mode.txt`).
+
+Códigos de saída de `select-tests.sh`:
+- `0`: testes executados e aprovados (ou nenhum teste afetado / `--dry-run`)
+- `1`: testes executados e falharam
+- `2`: erro de uso ou da ferramenta sem execução de testes (ex.: `--dry-run` em fail-safe)
+
+### Instalação como pacote npm (local/global)
+
+```bash
+cd selector
+npm ci
+npm run build
+npm pack
+npm install -g ./test-graph-selector-1.3.0.tgz
+```
+
+### Instalação do hook de `pre-push`
+
+Para antecipar a execução dos testes afetados antes de cada `git push`:
+
+```bash
+cd /caminho/do/projeto
+bash /caminho/do/test-graph/selector/bin/install-hook.sh \
+  --lang typescript \
+  --graphify /caminho/do/venv/bin/graphify
+```
+
+Opções úteis de ambiente no hook:
+- `TGS_SKIP=1`: ignora o hook no push atual (equivalente a `git push --no-verify`)
+- `TGS_HOOK_ON_FULL=warn|run|block`: define o comportamento quando a seleção exige suíte completa (padrão: `warn`)
+- `TGS_HOOK_MAX_TESTS=<N>`: acima de `N` testes selecionados, trata como suíte completa
+
+Para remover o hook instalado:
+
+```bash
+bash /caminho/do/test-graph/selector/bin/install-hook.sh --uninstall
+```
+
+---
+
+## 6. Configuração de Linguagens
+
+Linguagens suportadas nativamente (`--lang`):
+- `typescript` (Jest)
+- `angular` (estende `typescript` para componentes/templates/estilos)
+- `vitest` (Vitest)
+- `java` (Maven / JUnit)
+- `java-gradle` (Gradle / JUnit)
+- `python` (pytest)
+
+Para projetos com estrutura customizada (ex.: monorepo com `cwd` específico ou padrões próprios), crie um arquivo YAML no projeto estendendo uma base existente e passe-o em `--lang`:
+
+```yaml
+extends: typescript
+cwd: packages/frontend
+command: "npx jest --ci --runTestsByPath {files}"
+```
+
+---
+
+## 7. Build e Validação do Próprio Seletor
+
+Caso faça modificações no código-fonte do seletor (`selector/src/`):
+
+```bash
+cd selector
+npm ci
+npm run build        # checagem de tipos + geração de selector/dist/cli.js
+npm test -- --ci     # suíte de testes TypeScript/Jest
+npm run test:scripts # testes dos scripts shell (Linux/macOS/Git Bash)
+```
+
+Na raiz do repositório, valide também os scripts shell com o `shellcheck`:
+
+```bash
+shellcheck -x -S warning selector/bin/*.sh selector/tests/scripts.test.sh ci/gitlab/run.sh demo/compare.sh demo/hook-test.sh demo/prove-safety.sh select-tests.sh
+```
+
+> **Atenção:** sempre mantenha `selector/dist/cli.js` atualizado via `npm run build` antes de publicar ou abrir PR, pois o CI verifica `git diff --exit-code -- dist/cli.js`.
