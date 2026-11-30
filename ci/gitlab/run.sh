@@ -53,7 +53,6 @@ if [[ "${TGS_SKIP_TESTED_TREE:-false}" == "true" && "${TGS_DRY_RUN:-false}" != "
     PROJECT="$PROJECT" \
     LANG_INPUT="${TGS_LANG:-}" \
     GRAPHIFY_VERSION="$GRAPHIFY_VERSION" \
-    TOOL_DIR="$TOOL_DIR" \
     bash "$TOOL_DIR/selector/bin/tree-key.sh"
   )"
   if [[ -f "$TESTED" ]] && grep -qxF "$tree_key" "$TESTED"; then
@@ -87,7 +86,9 @@ fi
 
 # --- base da comparacao ----------------------------------------------------
 # QUAL-02: logica centralizada em resolve-base.sh
+# shellcheck disable=SC2034
 INPUT_BASE="${TGS_BASE:-}"
+# shellcheck disable=SC2034
 CI_PROVIDER="gitlab"
 # shellcheck source=../../selector/bin/resolve-base.sh
 source "$TOOL_DIR/selector/bin/resolve-base.sh"
