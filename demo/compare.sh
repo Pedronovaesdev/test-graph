@@ -14,58 +14,73 @@ LANG_NAME="${1:-typescript}"
 REPO="$(setup_repo "$LANG_NAME")"
 FULL_CMD="$(full_suite_command "$LANG_NAME")"
 
+write_demo_readme() {
+  printf '# Demo\n' > README.md
+}
+
+rename_notifier_and_update_mock() {
+  git mv src/services/notifier.ts src/services/notify.ts
+  sed -i.bak 's#services/notifier#services/notify#' tests/mock.test.ts
+  rm -- tests/mock.test.ts.bak
+}
+
+append_user_repr() {
+  printf '
+    def __repr__(self) -> str:
+        return self.name
+' >> app/services/user.py
+}
+
+append_server_port() {
+  printf 'server.port=8081
+' >> src/main/resources/application.properties
+}
+
 scenarios_typescript() {
-  commit_change "$REPO" "muda add()" "sed -i.bak 's/return a + b;/return b + a;/' src/utils/math.ts && rm src/utils/math.ts.bak"
-  commit_change "$REPO" "muda money()" "sed -i.bak 's#(cents / 100)#(cents / 100.0)#' src/utils/money.ts && rm src/utils/money.ts.bak"
-  commit_change "$REPO" "muda User" "sed -i.bak 's/^}\$/  toString(): string {\n    return this.name;\n  }\n}/' src/services/user.ts && rm src/services/user.ts.bak"
-  commit_change "$REPO" "so documentacao" "printf '# Demo\n' > README.md"
-  commit_change "$REPO" "renomeia notifier.ts" "git mv src/services/notifier.ts src/services/notify.ts && sed -i.bak 's#services/notifier#services/notify#' tests/mock.test.ts && rm tests/mock.test.ts.bak"
-  commit_change "$REPO" "muda package.json" "sed -i.bak 's/\"private\": true,/\"private\": true,\n  \"description\": \"demo\",/' package.json && rm package.json.bak"
+  commit_change "$REPO" "muda add()" -- replace_and_remove_backup src/utils/math.ts 's/return a + b;/return b + a;/'
+  commit_change "$REPO" "muda money()" -- replace_and_remove_backup src/utils/money.ts 's#(cents / 100)#(cents / 100.0)#'
+  commit_change "$REPO" "muda User" -- replace_and_remove_backup src/services/user.ts 's/^}$/  toString(): string {\n    return this.name;\n  }\n}/'
+  commit_change "$REPO" "so documentacao" -- write_demo_readme
+  commit_change "$REPO" "renomeia notifier.ts" -- rename_notifier_and_update_mock
+  commit_change "$REPO" "muda package.json" -- replace_and_remove_backup package.json 's/"private": true,/"private": true,\n  "description": "demo",/'
 }
 
 scenarios_java() {
   local pkg=src/main/java/com/example/shop
-  commit_change "$REPO" "muda MathUtils.add()" "sed -i.bak 's/return a + b;/return b + a;/' $pkg/util/MathUtils.java && rm $pkg/util/MathUtils.java.bak"
-  commit_change "$REPO" "muda Money.format()" "sed -i.bak 's#cents % 100)#Math.abs(cents % 100))#' $pkg/util/Money.java && rm $pkg/util/Money.java.bak"
-  commit_change "$REPO" "muda EmailNotifier (DI)" "sed -i.bak 's/+ to +/+ to.trim() +/' $pkg/EmailNotifier.java && rm $pkg/EmailNotifier.java.bak"
-  commit_change "$REPO" "so documentacao" "printf '# Demo\n' > README.md"
-  commit_change "$REPO" "muda pom.xml" "sed -i.bak 's#<version>0.1.0-SNAPSHOT</version>#<version>0.1.1-SNAPSHOT</version>#' pom.xml && rm pom.xml.bak"
+  commit_change "$REPO" "muda MathUtils.add()" -- replace_and_remove_backup "$pkg/util/MathUtils.java" 's/return a + b;/return b + a;/'
+  commit_change "$REPO" "muda Money.format()" -- replace_and_remove_backup "$pkg/util/Money.java" 's#cents % 100)#Math.abs(cents % 100))#'
+  commit_change "$REPO" "muda EmailNotifier (DI)" -- replace_and_remove_backup "$pkg/EmailNotifier.java" 's/+ to +/+ to.trim() +/'
+  commit_change "$REPO" "so documentacao" -- write_demo_readme
+  commit_change "$REPO" "muda pom.xml" -- replace_and_remove_backup pom.xml 's#<version>0.1.0-SNAPSHOT</version>#<version>0.1.1-SNAPSHOT</version>#'
 }
 
 # Mesmas mudancas de codigo do Maven; so o arquivo de build muda.
 scenarios_java-gradle() {
   local pkg=src/main/java/com/example/shop
-  commit_change "$REPO" "muda MathUtils.add()" "sed -i.bak 's/return a + b;/return b + a;/' $pkg/util/MathUtils.java && rm $pkg/util/MathUtils.java.bak"
-  commit_change "$REPO" "muda Money.format()" "sed -i.bak 's#cents % 100)#Math.abs(cents % 100))#' $pkg/util/Money.java && rm $pkg/util/Money.java.bak"
-  commit_change "$REPO" "muda EmailNotifier (DI)" "sed -i.bak 's/+ to +/+ to.trim() +/' $pkg/EmailNotifier.java && rm $pkg/EmailNotifier.java.bak"
-  commit_change "$REPO" "so documentacao" "printf '# Demo
-' > README.md"
-  commit_change "$REPO" "muda build.gradle" "sed -i.bak \"s/version = '0.1.0-SNAPSHOT'/version = '0.1.1-SNAPSHOT'/\" build.gradle && rm build.gradle.bak"
+  commit_change "$REPO" "muda MathUtils.add()" -- replace_and_remove_backup "$pkg/util/MathUtils.java" 's/return a + b;/return b + a;/'
+  commit_change "$REPO" "muda Money.format()" -- replace_and_remove_backup "$pkg/util/Money.java" 's#cents % 100)#Math.abs(cents % 100))#'
+  commit_change "$REPO" "muda EmailNotifier (DI)" -- replace_and_remove_backup "$pkg/EmailNotifier.java" 's/+ to +/+ to.trim() +/'
+  commit_change "$REPO" "so documentacao" -- write_demo_readme
+  commit_change "$REPO" "muda build.gradle" -- replace_and_remove_backup build.gradle "s/version = '0.1.0-SNAPSHOT'/version = '0.1.1-SNAPSHOT'/"
 }
 
 scenarios_spring() {
   local pkg=src/main/java/com/example/shop
-  commit_change "$REPO" "muda DefaultPriceService (impl. da interface)" "sed -i.bak 's/return sku.length() \* 100;/return 100 * sku.length();/' $pkg/DefaultPriceService.java && rm $pkg/DefaultPriceService.java.bak"
-  commit_change "$REPO" "muda Clock (@Autowired em campo)" "sed -i.bak 's/return \"today\";/return String.valueOf(\"today\");/' $pkg/Clock.java && rm $pkg/Clock.java.bak"
-  commit_change "$REPO" "muda CartController" "sed -i.bak 's/return cart.total(sku, quantity);/return cart.total(sku, Math.max(quantity, 0));/' $pkg/CartController.java && rm $pkg/CartController.java.bak"
-  commit_change "$REPO" "muda so um teste" "sed -i.bak 's/PriceService fixed = sku -> 250;/PriceService fixed = s -> 250;/' src/test/java/com/example/shop/CartServiceTest.java && rm src/test/java/com/example/shop/CartServiceTest.java.bak"
-  commit_change "$REPO" "so documentacao" "printf '# Demo
-' > README.md"
-  commit_change "$REPO" "muda application.properties" "printf 'server.port=8081
-' >> src/main/resources/application.properties"
+  commit_change "$REPO" "muda DefaultPriceService (impl. da interface)" -- replace_and_remove_backup "$pkg/DefaultPriceService.java" 's/return sku.length() \* 100;/return 100 * sku.length();/'
+  commit_change "$REPO" "muda Clock (@Autowired em campo)" -- replace_and_remove_backup "$pkg/Clock.java" 's/return "today";/return String.valueOf("today");/'
+  commit_change "$REPO" "muda CartController" -- replace_and_remove_backup "$pkg/CartController.java" 's/return cart.total(sku, quantity);/return cart.total(sku, Math.max(quantity, 0));/'
+  commit_change "$REPO" "muda so um teste" -- replace_and_remove_backup src/test/java/com/example/shop/CartServiceTest.java 's/PriceService fixed = sku -> 250;/PriceService fixed = s -> 250;/'
+  commit_change "$REPO" "so documentacao" -- write_demo_readme
+  commit_change "$REPO" "muda application.properties" -- append_server_port
 }
 
 scenarios_python() {
-  commit_change "$REPO" "muda add()" "sed -i.bak 's/return a + b/return b + a/' app/utils/math.py && rm app/utils/math.py.bak"
-  commit_change "$REPO" "muda money()" "sed -i.bak 's#cents / 100#cents / 100.0#' app/utils/money.py && rm app/utils/money.py.bak"
-  commit_change "$REPO" "muda Cart (fixture do conftest)" "sed -i.bak 's/result = 0/result: int = 0/' app/services/cart.py && rm app/services/cart.py.bak"
-  commit_change "$REPO" "muda User" "printf '
-    def __repr__(self) -> str:
-        return self.name
-' >> app/services/user.py"
-  commit_change "$REPO" "so documentacao" "printf '# Demo
-' > README.md"
-  commit_change "$REPO" "muda pyproject.toml" "sed -i.bak 's/version = \"1.0.0\"/version = \"1.0.1\"/' pyproject.toml && rm pyproject.toml.bak"
+  commit_change "$REPO" "muda add()" -- replace_and_remove_backup app/utils/math.py 's/return a + b/return b + a/'
+  commit_change "$REPO" "muda money()" -- replace_and_remove_backup app/utils/money.py 's#cents / 100#cents / 100.0#'
+  commit_change "$REPO" "muda Cart (fixture do conftest)" -- replace_and_remove_backup app/services/cart.py 's/result = 0/result: int = 0/'
+  commit_change "$REPO" "muda User" -- append_user_repr
+  commit_change "$REPO" "so documentacao" -- write_demo_readme
+  commit_change "$REPO" "muda pyproject.toml" -- replace_and_remove_backup pyproject.toml 's/version = "1.0.0"/version = "1.0.1"/'
 }
 
 "scenarios_$LANG_NAME"
@@ -100,10 +115,10 @@ for sha in "${COMMITS[@]}"; do
   t2="$(now_ms)"
 
   report="$REPO/.selector-out/report.json"
-  mode="$(json_field "$report" r.mode fail-safe)"
-  sel="$(json_field "$report" r.summary.selected)"
-  total="$(json_field "$report" r.summary.total)"
-  rules="$(json_field "$report" 'Object.keys(r.rules_triggered).join(", ")')"
+  mode="$(json_field "$report" "mode" "fail-safe")"
+  sel="$(json_field "$report" "summary.selected")"
+  total="$(json_field "$report" "summary.total")"
+  rules="$(json_rule_names "$report")"
   full_s="$(( (t1 - t0) / 1000 )).$(( (t1 - t0) % 1000 / 100 ))s"
   sel_s="$(( (t2 - t1) / 1000 )).$(( (t2 - t1) % 1000 / 100 ))s"
   TOTAL_FULL=$((TOTAL_FULL + t1 - t0))
