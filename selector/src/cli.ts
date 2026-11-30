@@ -25,9 +25,9 @@ const USAGE = `uso:
   test-graph-selector query --graph FILE NO [--direction dependents|dependencies] [--transitive]
   test-graph-selector full-command --lang LANG`;
 
-type Args = { positional: string[]; flags: Map<string, string | true> };
+export type Args = { positional: string[]; flags: Map<string, string | true> };
 
-function parseArgs(argv: string[]): Args {
+export function parseArgs(argv: string[]): Args {
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
   for (let i = 0; i < argv.length; i++) {
@@ -130,7 +130,7 @@ function cmdQuery(args: Args): void {
   }
 }
 
-function main(argv: string[]): number {
+export function main(argv: string[]): number {
   const [command, ...rest] = argv;
   try {
     const args = parseArgs(rest);
@@ -162,4 +162,6 @@ function main(argv: string[]): number {
   }
 }
 
-process.exitCode = main(process.argv.slice(2));
+if (require.main === module) {
+  process.exitCode = main(process.argv.slice(2));
+}
