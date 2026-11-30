@@ -148,13 +148,13 @@ jobs:
   testes:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0                       # obrigatório
-      - uses: actions/setup-node@v4            # a Action usa o Node do runner
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0            # a Action usa o Node do runner
         with: { node-version: "20" }
       - run: npm ci                            # dependências do SEU projeto
-      - uses: Pedronovaesdev/test-graph@v1
+      - uses: Pedronovaesdev/test-graph@<SHA_COMPLETO_DA_RELEASE> # fixe o SHA publicado
         with:
           dry-run: true                        # comece só observando
 ```
@@ -177,8 +177,7 @@ Saídas: `mode` (`selective`, `full`, `none` ou `fail-safe`), `selected`, `total
 `report` (caminho do `report.json`). O workflow `action-selftest.yml` testa a
 Action neste repositório com `uses: ./`.
 
-**Publicar uma versão da Action:** `git tag v1.0.0 && git tag -f v1 && git push origin v1.0.0 && git push -f origin v1`.
-O `@v1` sempre aponta para a última versão 1.x.
+**Publicar uma versão da Action:** publique uma tag versionada para cada release. A tag `v1` pode ser mantida como alias de conveniência, mas consumidores devem fixar o SHA completo do commit da release (não usar `@v1`).
 
 ### No CI do seu projeto (pacote npm)
 
@@ -186,14 +185,14 @@ A ferramenta é publicada como pacote npm (`selector/` é o pacote, ~21 kB). O C
 seu projeto não precisa deste repositório:
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
   with:
     fetch-depth: 0
-- uses: actions/setup-node@v4
+- uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
   with: { node-version: "20" }
-- uses: actions/setup-python@v5
+- uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
   with: { python-version: "3.12" }
-- run: pip install graphifyy==0.9.90 && npm install -g test-graph-selector@1
+- run: pip install graphifyy==0.9.90 && npm install -g test-graph-selector@1.0.0
 - run: npm ci   # (ou setup-java / pip install, conforme o projeto)
 - run: select-tests --base "origin/${{ github.base_ref || 'main' }}" --head HEAD
 ```
@@ -230,8 +229,37 @@ Pontos importantes para reaproveitar em outro repo:
   `restore-keys` amplas. O cache é por conteúdo de arquivo; o grafo é sempre
   regerado para o commit analisado.
 
-Para GitLab CI / Bitbucket o passo é o mesmo: clone completo + `./select-tests.sh
---base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --head HEAD`.
+### GitLab CI
+
+O template [`ci/gitlab/test-graph-selector.yml`](ci/gitlab/test-graph-selector.yml)
+seleciona e executa testes em TypeScript/Jest, Vitest, Java/Maven, Java/Gradle e
+Python/pytest. Ele clona o seletor por SHA completo (`TGS_VERSION`), verifica o
+commit obtido, instala o `graphifyy` na versão fixa e usa `npm ci` com o lockfile
+do próprio seletor. Se não houver base confiável (por exemplo, primeiro push),
+executa a suíte completa.
+
+Inclua o template por URL também fixada em SHA. Configure no projeto uma imagem CI
+imutável, com Git, Node 18+, Python 3 com `venv` e os runtimes/build tools da
+linguagem do projeto; instale as dependências do projeto no `before_script`.
+
+```yaml
+# .gitlab-ci.yml — substitua o placeholder pelo SHA completo publicado do template.
+include:
+  - remote: "https://raw.githubusercontent.com/Pedronovaesdev/test-graph/<SHA_COMPLETO_DA_RELEASE>/ci/gitlab/test-graph-selector.yml"
+
+testes:
+  extends: .test-graph-selector
+  before_script:
+    - npm ci # exemplo TypeScript; use as dependências apropriadas ao projeto
+  variables:
+    TGS_LANG: "typescript" # opcional: typescript, vitest, java, java-gradle, python
+    TGS_PROJECT: "."        # diretório do projeto no repositório
+    # Atualize para um SHA completo revisado ao adotar uma nova versão da ferramenta.
+    TGS_VERSION: "bb780302a07b26caa54cd356ae6008dbb22053e1"
+```
+
+O relatório fica disponível como artifact `tgs-report/`; `TGS_MODE`, `TGS_SELECTED`
+e `TGS_TOTAL` são publicados como variáveis dotenv.
 
 ## Regras de segurança
 
@@ -540,7 +568,7 @@ demo/
 .github/workflows/selective-tests.yml
 .github/workflows/release.yml   publica no npm (disparo manual)
 .github/workflows/action-selftest.yml  testa a GitHub Action com uses: ./
-action.yml                      a GitHub Action (uses: Pedronovaesdev/test-graph@v1)
+action.yml                      a GitHub Action (uses: Pedronovaesdev/test-graph@<SHA_COMPLETO_DA_RELEASE> # fixe o SHA publicado)
 requirements.txt                indexador AST (graphifyy==0.9.90)
 legacy/                         implementação anterior (motor Java/JGraphT), não usada
 ```

@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: "/selector"
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: gradle
+    directory: "/demo/java-gradle-project"
+    schedule:
+      interval: weekly
+  - package-ecosystem: gradle
+    directory: "/demo/spring-project"
+    schedule:
+      interval: weekly

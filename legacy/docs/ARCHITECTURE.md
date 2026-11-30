@@ -805,7 +805,7 @@ todos ao mesmo tempo, em paralelo, e `selective-tests-java` tentaria usar um
 jar que ainda não existe.
 
 ```yaml
-- uses: actions/upload-artifact@v4
+- uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
   with:
     name: tool-jar
     path: target/test-graph-selector-*.jar
@@ -817,7 +817,7 @@ existe automaticamente** nas VMs dos outros jobs — cada VM é do zero.
 compartilhado, o outro baixa de lá.
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
   with:
     fetch-depth: 0
 ```

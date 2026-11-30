@@ -1,0 +1,120 @@
+# Template GitLab CI; inclua este arquivo por URL contendo o SHA completo.
+# O projeto clonado em TGS_VERSION tambem e fixado por SHA e conferido antes do uso.
+.test-graph-selector:
+  interruptible: true
+  variables:
+    GIT_DEPTH: "0"
+    TGS_VERSION: "bb780302a07b26caa54cd356ae6008dbb22053e1"
+    TGS_REPO: "https://github.com/Pedronovaesdev/test-graph.git"
+    TGS_PROJECT: "."
+    TGS_LANG: ""
+    TGS_BASE: ""
+    GRAPHIFY_VERSION: "0.9.90"
+  cache:
+    key: "tgs-$CI_PROJECT_PATH_SLUG-$CI_COMMIT_REF_SLUG-$GRAPHIFY_VERSION"
+    paths:
+      - .tgs-cache/graphify-out/
+    policy: pull-push
+  script:
+    - |
+      set -Eeuo pipefail
+      cd "$CI_PROJECT_DIR"
+      mkdir -p tgs-report .tgs-cache
+      printf 'TGS_MODE=fail-safe\n' > tgs-report/tgs.env
+
+      if [[ ! "$TGS_VERSION" =~ ^[0-9a-fA-F]{40}$ ]]; then
+        echo "TGS_VERSION precisa ser um SHA de commit completo (40 caracteres)." >&2
+        exit 2
+      fi
+
+      TGS_DIR="${TMPDIR:-/tmp}/test-graph-$TGS_VERSION"
+      rm -rf "$TGS_DIR"
+      git init -q "$TGS_DIR"
+      git -C "$TGS_DIR" remote add origin "$TGS_REPO"
+      git -C "$TGS_DIR" fetch -q --depth 1 origin "$TGS_VERSION"
+      git -C "$TGS_DIR" checkout -q --detach FETCH_HEAD
+      ACTUAL_VERSION="$(git -C "$TGS_DIR" rev-parse HEAD)"
+      if [[ "$ACTUAL_VERSION" != "$TGS_VERSION" ]]; then
+        echo "Commit inesperado: esperado $TGS_VERSION, obtido $ACTUAL_VERSION." >&2
+        exit 2
+      fi
+
+      PROJECT_DIR="$CI_PROJECT_DIR/$TGS_PROJECT"
+      if [[ ! -d "$PROJECT_DIR" ]]; then
+        echo "TGS_PROJECT nao existe: $PROJECT_DIR" >&2
+        exit 2
+      fi
+      PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd)"
+      if [[ -d .tgs-cache/graphify-out && ! -d "$PROJECT_DIR/graphify-out" ]]; then
+        cp -a .tgs-cache/graphify-out "$PROJECT_DIR/graphify-out"
+      fi
+      cache_graphify() {
+        if [[ -d "$PROJECT_DIR/graphify-out" ]]; then
+          rm -rf .tgs-cache/graphify-out
+          cp -a "$PROJECT_DIR/graphify-out" .tgs-cache/graphify-out
+        fi
+      }
+      trap cache_graphify EXIT
+
+      python3 -m venv "$CI_PROJECT_DIR/.tgs-venv"
+      "$CI_PROJECT_DIR/.tgs-venv/bin/pip" install --quiet --disable-pip-version-check "graphifyy==$GRAPHIFY_VERSION"
+      export GRAPHIFY="$CI_PROJECT_DIR/.tgs-venv/bin/graphify"
+
+      (cd "$TGS_DIR/selector" && npm ci --silent --no-audit --no-fund && npm run build --silent)
+
+      LANG_NAME="$TGS_LANG"
+      if [[ -z "$LANG_NAME" ]]; then
+        if [[ -f "$PROJECT_DIR/package.json" ]] && compgen -G "$PROJECT_DIR/vitest.config.*" >/dev/null; then LANG_NAME=vitest
+        elif [[ -f "$PROJECT_DIR/package.json" ]]; then LANG_NAME=typescript
+        elif [[ -f "$PROJECT_DIR/pom.xml" ]]; then LANG_NAME=java
+        elif [[ -f "$PROJECT_DIR/build.gradle" || -f "$PROJECT_DIR/build.gradle.kts" ]]; then LANG_NAME=java-gradle
+        elif [[ -f "$PROJECT_DIR/pyproject.toml" || -f "$PROJECT_DIR/setup.py" || -f "$PROJECT_DIR/pytest.ini" ]]; then LANG_NAME=python
+        else echo "Nao foi possivel detectar a linguagem; defina TGS_LANG." >&2; exit 2
+        fi
+      fi
+
+      BASE="$TGS_BASE"
+      if [[ -z "$BASE" ]]; then
+        if [[ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]]; then BASE="$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+        elif [[ -n "${CI_COMMIT_BEFORE_SHA:-}" && "$CI_COMMIT_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then BASE="$CI_COMMIT_BEFORE_SHA"
+        fi
+      fi
+      HEAD_REF="${CI_COMMIT_SHA:-HEAD}"
+      if [[ -n "$BASE" ]] && ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+        git fetch -q --no-tags origin "$BASE" || true
+      fi
+
+      if [[ -z "$BASE" ]] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+        echo "Sem base de comparacao confiavel; executando a suite completa." >&2
+        case "$LANG_NAME" in
+          typescript) (cd "$PROJECT_DIR" && npx jest --ci --passWithNoTests) ;;
+          vitest) (cd "$PROJECT_DIR" && npx vitest run --passWithNoTests) ;;
+          java) (cd "$PROJECT_DIR" && mvn -q test) ;;
+          java-gradle) (cd "$PROJECT_DIR" && ./gradlew test --rerun --console=plain -q) ;;
+          python) (cd "$PROJECT_DIR" && "$CI_PROJECT_DIR/.tgs-venv/bin/python" -m pytest -q) ;;
+          *) echo "TGS_LANG nao suportada: $LANG_NAME" >&2; exit 2 ;;
+        esac
+        printf 'TGS_MODE=full\nTGS_SELECTED=0\nTGS_TOTAL=0\n' > tgs-report/tgs.env
+      else
+        bash "$TGS_DIR/select-tests.sh" \
+          --project "$PROJECT_DIR" \
+          --lang "$LANG_NAME" \
+          --base "$BASE" \
+          --head "$HEAD_REF" \
+          --out-dir "$CI_PROJECT_DIR/tgs-report"
+        if [[ -f tgs-report/report.json ]]; then
+          node -e '
+            const r = require("./tgs-report/report.json");
+            require("fs").writeFileSync("tgs-report/tgs.env", `TGS_MODE=${r.mode}\nTGS_SELECTED=${r.summary.selected}\nTGS_TOTAL=${r.summary.total}\n`);
+          '
+        else
+          printf 'TGS_MODE=fail-safe\n' > tgs-report/tgs.env
+        fi
+      fi
+  artifacts:
+    when: always
+    expose_as: "Selecao de testes"
+    paths:
+      - tgs-report/
+    reports:
+      dotenv: tgs-report/tgs.env

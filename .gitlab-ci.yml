@@ -1,0 +1,57 @@
+# Pipeline deste repositorio: usa o template da branch/commit atual.
+# O runner precisa ter Git, Node 18+, Python 3 + venv e as ferramentas Java
+# aplicaveis (JDK 17, Maven e/ou Gradle Wrapper).
+include:
+  - local: "/ci/gitlab/test-graph-selector.yml"
+
+stages:
+  - test
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+
+test-graph-typescript:
+  extends: .test-graph-selector
+  stage: test
+  before_script:
+    - npm ci --prefix demo/ts-project
+  variables:
+    TGS_PROJECT: "demo/ts-project"
+    TGS_LANG: "typescript"
+
+test-graph-java-maven:
+  extends: .test-graph-selector
+  stage: test
+  variables:
+    TGS_PROJECT: "demo/java-project"
+    TGS_LANG: "java"
+
+test-graph-java-gradle:
+  extends: .test-graph-selector
+  stage: test
+  before_script:
+    - chmod +x demo/java-gradle-project/gradlew
+  variables:
+    TGS_PROJECT: "demo/java-gradle-project"
+    TGS_LANG: "java-gradle"
+
+test-graph-spring-gradle:
+  extends: .test-graph-selector
+  stage: test
+  before_script:
+    - chmod +x demo/spring-project/gradlew
+  variables:
+    TGS_PROJECT: "demo/spring-project"
+    TGS_LANG: "java-gradle"
+
+test-graph-python:
+  extends: .test-graph-selector
+  stage: test
+  before_script:
+    - python3 -m venv .tgs-venv
+    - .tgs-venv/bin/pip install -r demo/python-project/requirements.txt
+  variables:
+    TGS_PROJECT: "demo/python-project"
+    TGS_LANG: "python"
