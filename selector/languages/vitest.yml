@@ -1,14 +1,7 @@
 # Configuracao de linguagem: TypeScript/JavaScript + Vitest (ex.: Next.js, Vite).
-# Igual ao typescript.yml, mas com os comandos e arquivos de config do Vitest.
+# Herda typescript.yml. Padroes de teste, arquivos de config e comandos sao do Vitest.
+extends: typescript
 name: vitest
-
-source_patterns:
-  - "**/*.ts"
-  - "**/*.tsx"
-  - "**/*.js"
-  - "**/*.jsx"
-  - "**/*.mjs"
-  - "**/*.cjs"
 
 # Deve espelhar o `test.include` do vitest.config. `*.spec.ts` fica de fora de
 # proposito: em projetos com Playwright, e a convencao dos testes e2e, que o
@@ -38,16 +31,6 @@ full_suite_patterns:
   - "setupTests.*"
   - "tests/setup.*"
   - "test/setup.*"
-
-data_patterns:
-  - "**/__snapshots__/**"
-  - "**/*.snap"
-  - "**/__fixtures__/**"
-  - "**/fixtures/**"
-  - "**/__mocks__/**"
-
-polymorphic_relations:
-  - implements
 
 # --passWithNoTests: se todos os escolhidos ficarem fora do `include` do
 # vitest.config, nao falha por "No test files found".
