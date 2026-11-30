@@ -8075,26 +8075,30 @@ function selectTests(changes, lang, allTests, head, base = null) {
       const file = graph.sourceFile(node);
       if (!file) continue;
       if (isTest(lang, file)) {
-        const steps = graph.chain(visited, node);
-        offer(file, [2, order, steps.length, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: null });
-      } else if (companionTestFor(lang, file)) {
-        const steps = graph.chain(visited, node);
-        offer(companionTestFor(lang, file), [2, order, steps.length + 1, node], {
+        const steps2 = graph.chain(visited, node);
+        offer(file, [2, order, steps2.length, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps: steps2, scope: null });
+        continue;
+      }
+      const companion = companionTestFor(lang, file);
+      if (companion) {
+        const steps2 = graph.chain(visited, node);
+        offer(companion, [2, order, steps2.length + 1, node], {
           kind: "dependency",
           seedFile: visit.seedFile,
           graph: graph.name,
-          steps,
+          steps: steps2,
           scope: file,
           scopeVerb: "usa os passos de"
         });
-      } else if (scopeFor(lang, file)) {
-        const scope = scopeFor(lang, file);
-        const steps = graph.chain(visited, node);
-        const dir = scope.dir ?? dataDirFor(file);
-        const verb = scope.dir ? "usa os passos de" : "usa fixtures de";
-        for (const test of universe.filter((t) => t.startsWith(dir ? `${dir}/` : ""))) {
-          offer(test, [2, order, steps.length + 1, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: file, scopeVerb: verb });
-        }
+        continue;
+      }
+      const scope = scopeFor(lang, file);
+      if (!scope) continue;
+      const steps = graph.chain(visited, node);
+      const dir = scope.dir ?? dataDirFor(file);
+      const verb = scope.dir ? "usa os passos de" : "usa fixtures de";
+      for (const test of universe.filter((t) => t.startsWith(dir ? `${dir}/` : ""))) {
+        offer(test, [2, order, steps.length + 1, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: file, scopeVerb: verb });
       }
     }
   });
