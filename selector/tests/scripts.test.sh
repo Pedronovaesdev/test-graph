@@ -63,6 +63,7 @@ git -C "$REPO" config user.email "test@example.com"
 git -C "$REPO" config user.name "Test"
 git -C "$REPO" config core.autocrlf false
 
+printf 'graphify-out/\n.selector-out/\n' > "$REPO/.gitignore"
 printf '{"name":"demo","private":true}\n' > "$REPO/package.json"
 printf 'export function add(a: number, b: number) { return a + b; }\n' > "$REPO/src/a.ts"
 printf 'export function sub(a: number, b: number) { return a - b; }\n' > "$REPO/src/b.ts"
@@ -230,7 +231,7 @@ assert_contains "e2e selective: npx chamado com teste selecionado" "tests/a.test
 # Caso B: mudanca so em README.md -> mode=none (nao chama npx)
 rm -f "$NPX_LOG"
 printf 'Mais docs\n' >> "$REPO/README.md"
-git -C "$REPO" add -A
+git -C "$REPO" add README.md
 git -C "$REPO" commit -qm "c3: docs"
 C3="$(git -C "$REPO" rev-parse HEAD)"
 
