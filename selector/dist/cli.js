@@ -1173,8 +1173,8 @@ var require_stringifyString = __commonJS({
             case "u":
               {
                 str += json.slice(start, i);
-                const code = json.substr(i + 2, 4);
-                switch (code) {
+                const code2 = json.substr(i + 2, 4);
+                switch (code2) {
                   case "0000":
                     str += "\\0";
                     break;
@@ -1200,8 +1200,8 @@ var require_stringifyString = __commonJS({
                     str += "\\P";
                     break;
                   default:
-                    if (code.substr(0, 2) === "00")
-                      str += "\\x" + code.substr(2);
+                    if (code2.substr(0, 2) === "00")
+                      str += "\\x" + code2.substr(2);
                     else
                       str += json.substr(i, 6);
                 }
@@ -3700,22 +3700,22 @@ var require_errors = __commonJS({
   "node_modules/yaml/dist/errors.js"(exports2) {
     "use strict";
     var YAMLError = class extends Error {
-      constructor(name, pos, code, message) {
+      constructor(name, pos, code2, message) {
         super();
         this.name = name;
-        this.code = code;
+        this.code = code2;
         this.message = message;
         this.pos = pos;
       }
     };
     var YAMLParseError = class extends YAMLError {
-      constructor(pos, code, message) {
-        super("YAMLParseError", pos, code, message);
+      constructor(pos, code2, message) {
+        super("YAMLParseError", pos, code2, message);
       }
     };
     var YAMLWarning = class extends YAMLError {
-      constructor(pos, code, message) {
-        super("YAMLWarning", pos, code, message);
+      constructor(pos, code2, message) {
+        super("YAMLWarning", pos, code2, message);
       }
     };
     var prettifyError = (src, lc) => (error) => {
@@ -4624,7 +4624,7 @@ var require_resolve_flow_scalar = __commonJS({
       const { offset, type, source, end } = scalar;
       let _type;
       let value;
-      const _onError = (rel, code, msg) => onError(offset + rel, code, msg);
+      const _onError = (rel, code2, msg) => onError(offset + rel, code2, msg);
       switch (type) {
         case "scalar":
           _type = Scalar.Scalar.PLAIN;
@@ -4822,9 +4822,9 @@ var require_resolve_flow_scalar = __commonJS({
     function parseCharCode(source, offset, length, onError) {
       const cc = source.substr(offset, length);
       const ok = cc.length === length && /^[0-9a-fA-F]+$/.test(cc);
-      const code = ok ? parseInt(cc, 16) : NaN;
+      const code2 = ok ? parseInt(cc, 16) : NaN;
       try {
-        return String.fromCodePoint(code);
+        return String.fromCodePoint(code2);
       } catch {
         const raw = source.substr(offset - 2, length + 2);
         onError(offset - 2, "BAD_DQ_ESCAPE", `Invalid escape sequence ${raw}`);
@@ -5146,12 +5146,12 @@ var require_composer = __commonJS({
         this.prelude = [];
         this.errors = [];
         this.warnings = [];
-        this.onError = (source, code, message, warning) => {
+        this.onError = (source, code2, message, warning) => {
           const pos = getErrorPos(source);
           if (warning)
-            this.warnings.push(new errors.YAMLWarning(pos, code, message));
+            this.warnings.push(new errors.YAMLWarning(pos, code2, message));
           else
-            this.errors.push(new errors.YAMLParseError(pos, code, message));
+            this.errors.push(new errors.YAMLParseError(pos, code2, message));
         };
         this.directives = new directives.Directives({ version: options.version || "1.2" });
         this.options = options;
@@ -5313,12 +5313,12 @@ var require_cst_scalar = __commonJS({
     var stringifyString = require_stringifyString();
     function resolveAsScalar(token, strict = true, onError) {
       if (token) {
-        const _onError = (pos, code, message) => {
+        const _onError = (pos, code2, message) => {
           const offset = typeof pos === "number" ? pos : Array.isArray(pos) ? pos[0] : pos.offset;
           if (onError)
-            onError(offset, code, message);
+            onError(offset, code2, message);
           else
-            throw new errors.YAMLParseError([offset, offset + 1], code, message);
+            throw new errors.YAMLParseError([offset, offset + 1], code2, message);
         };
         switch (token.type) {
           case "scalar":
@@ -7407,17 +7407,17 @@ function parseNameStatus(output, prefix = "") {
       i += 1;
       continue;
     }
-    const code = raw[0];
-    if (code === "R" || code === "C") {
+    const code2 = raw[0];
+    if (code2 === "R" || code2 === "C") {
       const oldPath = fields[i + 1];
       const newPath = fields[i + 2];
       i += 3;
-      changes.push(code === "C" ? makeChange("A", newPath, prefix) : makeChange("R", newPath, prefix, oldPath));
+      changes.push(code2 === "C" ? makeChange("A", newPath, prefix) : makeChange("R", newPath, prefix, oldPath));
       continue;
     }
     const file = fields[i + 1];
     i += 2;
-    const status = code === "A" || code === "D" ? code : "M";
+    const status = code2 === "A" || code2 === "D" ? code2 : "M";
     changes.push(makeChange(status, file, prefix));
   }
   return changes.sort((a, b) => compare(a.repoPath, b.repoPath) || compare(a.status, b.status));
@@ -8225,24 +8225,33 @@ function renderText(r) {
   return `${lines.join("\n")}
 `;
 }
+function oneLine(s) {
+  return s.replace(/[\r\n]+/g, " ");
+}
 function md(s) {
-  return s.replace(/\|/g, "\\|");
+  return oneLine(s).replace(/&/g, "&amp;").replace(/[\\`*_{}\[\]<>()#+.!|~:@]/g, (c) => `\\${c}`);
+}
+function code(s, table = false) {
+  const clean = oneLine(s).replace(/\|/g, table ? "\\|" : "|");
+  const longest = (clean.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
+  const fence = "`".repeat(longest + 1);
+  return `${fence} ${clean} ${fence}`;
 }
 function renderMarkdown(r) {
   const lines = [];
-  lines.push(`## Selecao de testes (${r.language})`);
+  lines.push(`## Selecao de testes (${md(r.language)})`);
   lines.push("");
   lines.push(`**${headline(r)}**`);
   lines.push("");
-  lines.push(`Base \`${r.base}\` \u2192 head \`${r.head}\``);
+  lines.push(`Base ${code(r.base)} \u2192 head ${code(r.head)}`);
   lines.push("");
-  const triggered = Object.entries(r.rules_triggered).map(([k, v]) => `\`${k}\` \xD7${v}`);
+  const triggered = Object.entries(r.rules_triggered).map(([k, v]) => `${code(k)} \xD7${v}`);
   lines.push(`Regras disparadas: ${triggered.length ? triggered.join(", ") : "nenhuma"}`);
   lines.push("");
   if (r.tests.length > 0) {
     lines.push("| Teste | Motivo | Cadeia de dependencias |");
     lines.push("|---|---|---|");
-    for (const t of r.tests) lines.push(`| \`${md(t.test)}\` | ${t.reason} | ${md(t.explanation)} |`);
+    for (const t of r.tests) lines.push(`| ${code(t.test, true)} | ${md(t.reason)} | ${md(t.explanation)} |`);
     lines.push("");
   }
   lines.push("<details><summary>Arquivos alterados e regras</summary>");
@@ -8251,12 +8260,12 @@ function renderMarkdown(r) {
   lines.push("|---|---|---|---|");
   for (const h of r.rules) {
     const change = r.changes.find((c) => c.path === h.path || c.old_path === h.path);
-    lines.push(`| ${change?.status ?? ""} | \`${md(h.path)}\` | \`${h.rule}\`${h.full_suite ? " \u26A0\uFE0F" : ""} | ${md(h.detail)} |`);
+    lines.push(`| ${md(change?.status ?? "")} | ${code(h.path, true)} | ${code(h.rule, true)}${h.full_suite ? " \u26A0\uFE0F" : ""} | ${md(h.detail)} |`);
   }
   lines.push("");
   lines.push("</details>");
   lines.push("");
-  lines.push(r.command ? `Comando: \`${md(r.command)}\`` : "Nada a executar.");
+  lines.push(r.command ? `Comando: ${code(r.command)}` : "Nada a executar.");
   return `${lines.join("\n")}
 `;
 }

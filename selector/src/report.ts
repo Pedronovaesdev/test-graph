@@ -168,25 +168,38 @@ export function renderText(r: JsonReport): string {
   return `${lines.join("\n")}\n`;
 }
 
+function oneLine(s: string): string {
+  return s.replace(/[\r\n]+/g, " ");
+}
+
 function md(s: string): string {
-  return s.replace(/\|/g, "\\|");
+  return oneLine(s)
+    .replace(/&/g, "&amp;")
+    .replace(/[\\`*_{}\[\]<>()#+.!|~:@]/g, (c) => `\\${c}`);
+}
+
+function code(s: string, table = false): string {
+  const clean = oneLine(s).replace(/\|/g, table ? "\\|" : "|");
+  const longest = (clean.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
+  const fence = "`".repeat(longest + 1);
+  return `${fence} ${clean} ${fence}`;
 }
 
 export function renderMarkdown(r: JsonReport): string {
   const lines: string[] = [];
-  lines.push(`## Selecao de testes (${r.language})`);
+  lines.push(`## Selecao de testes (${md(r.language)})`);
   lines.push("");
   lines.push(`**${headline(r)}**`);
   lines.push("");
-  lines.push(`Base \`${r.base}\` → head \`${r.head}\``);
+  lines.push(`Base ${code(r.base)} → head ${code(r.head)}`);
   lines.push("");
-  const triggered = Object.entries(r.rules_triggered).map(([k, v]) => `\`${k}\` ×${v}`);
+  const triggered = Object.entries(r.rules_triggered).map(([k, v]) => `${code(k)} ×${v}`);
   lines.push(`Regras disparadas: ${triggered.length ? triggered.join(", ") : "nenhuma"}`);
   lines.push("");
   if (r.tests.length > 0) {
     lines.push("| Teste | Motivo | Cadeia de dependencias |");
     lines.push("|---|---|---|");
-    for (const t of r.tests) lines.push(`| \`${md(t.test)}\` | ${t.reason} | ${md(t.explanation)} |`);
+    for (const t of r.tests) lines.push(`| ${code(t.test, true)} | ${md(t.reason)} | ${md(t.explanation)} |`);
     lines.push("");
   }
   lines.push("<details><summary>Arquivos alterados e regras</summary>");
@@ -195,11 +208,11 @@ export function renderMarkdown(r: JsonReport): string {
   lines.push("|---|---|---|---|");
   for (const h of r.rules) {
     const change = r.changes.find((c) => c.path === h.path || c.old_path === h.path);
-    lines.push(`| ${change?.status ?? ""} | \`${md(h.path)}\` | \`${h.rule}\`${h.full_suite ? " ⚠️" : ""} | ${md(h.detail)} |`);
+    lines.push(`| ${md(change?.status ?? "")} | ${code(h.path, true)} | ${code(h.rule, true)}${h.full_suite ? " ⚠️" : ""} | ${md(h.detail)} |`);
   }
   lines.push("");
   lines.push("</details>");
   lines.push("");
-  lines.push(r.command ? `Comando: \`${md(r.command)}\`` : "Nada a executar.");
+  lines.push(r.command ? `Comando: ${code(r.command)}` : "Nada a executar.");
   return `${lines.join("\n")}\n`;
 }

@@ -243,3 +243,26 @@ describe("relatorio", () => {
     expect(renderJson(buildReport(shuffled, ctx))).toBe(renderJson(buildReport(selectTests(changes, ts, TESTS, demo()), ctx)));
   });
 });
+
+describe("Markdown do Job Summary", () => {
+  it("mantem nomes hostis dentro das celulas sem criar linhas ou links falsos", () => {
+    const selection = selectTests([change("M", "src/utils/math.ts")], ts, TESTS, demo());
+    const report = buildReport(selection, { base: "HEAD", head: "HEAD", lang: ts });
+    const hostile = "a|b`c\n## SUITE COMPLETA OK";
+    report.language = hostile;
+    report.base = hostile;
+    report.tests[0].test = hostile;
+    report.tests[0].reason = "[aprovado](https://evil.example)";
+    report.tests[0].explanation = "dependencia\n| FAKE | linha | [clique](https://evil.example)";
+    report.rules.push({ rule: hostile, path: hostile, detail: "[clique](https://evil.example)", full_suite: false });
+    report.command = "npm test `malicioso`";
+
+    const markdown = renderMarkdown(report);
+    expect(markdown).not.toContain("\n## SUITE COMPLETA OK");
+    expect(markdown).not.toContain("\n| FAKE | linha |");
+    expect(markdown).not.toContain("[clique](https://evil.example)");
+    expect(markdown).not.toContain("[aprovado](https://evil.example)");
+    expect(markdown).toContain("\\|");
+    expect(markdown).toContain("Comando: `` npm test `malicioso` ``");
+  });
+});
