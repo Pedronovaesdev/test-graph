@@ -96,14 +96,19 @@ export function parseNameStatus(output: string, prefix = ""): Change[] {
   return changes.sort((a, b) => compare(a.repoPath, b.repoPath) || compare(a.status, b.status));
 }
 
+function assertRev(rev: string): string {
+  if (rev.startsWith("-")) throw new Error(`revisao invalida: ${rev}`);
+  return rev;
+}
+
 /** Arquivos alterados de `base` ate `head` (diff de tres pontos: desde o merge-base). */
 export function changedFiles(repo: string, base: string, head: string, prefix = ""): Change[] {
-  return parseNameStatus(git(repo, ["diff", "--name-status", "-z", "-M", `${base}...${head}`]), prefix);
+  return parseNameStatus(git(repo, ["diff", "--name-status", "-z", "-M", "--end-of-options", `${assertRev(base)}...${assertRev(head)}`]), prefix);
 }
 
 /** Todos os arquivos versionados no commit `rev`, relativos ao projeto. */
 export function filesAt(repo: string, rev: string, prefix = ""): string[] {
-  const args = ["ls-tree", "-r", "--name-only", "-z", rev];
+  const args = ["ls-tree", "-r", "--name-only", "-z", "--end-of-options", assertRev(rev)];
   if (prefix) args.push("--", prefix);
   return git(repo, args)
     .split("\0")

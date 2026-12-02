@@ -1,4 +1,8 @@
-import { parseNameStatus } from "../src/diff";
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { changedFiles, filesAt, parseNameStatus } from "../src/diff";
 import { matches } from "../src/languages";
 
 describe("parseNameStatus", () => {
@@ -31,5 +35,38 @@ describe("glob", () => {
     ["docs/x/y.png", "docs/**", true],
   ])("%s ~ %s = %s", (file, pattern, expected) => {
     expect(matches(file, [pattern]) !== null).toBe(expected);
+  });
+});
+
+describe("revisoes do git", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "test-graph-diff-"));
+  const run = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+  let base: string;
+
+  beforeAll(() => {
+    run("init", "-q");
+    run("config", "user.name", "Test Graph");
+    run("config", "user.email", "test-graph@example.invalid");
+    fs.mkdirSync(path.join(repo, "src"));
+    fs.writeFileSync(path.join(repo, "src", "one.ts"), "export const one = 1;\n");
+    run("add", ".");
+    run("commit", "-qm", "base");
+    base = run("rev-parse", "HEAD");
+    fs.writeFileSync(path.join(repo, "src", "one.ts"), "export const one = 2;\n");
+    run("add", ".");
+    run("commit", "-qm", "head");
+  });
+
+  afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
+
+  it("mantem o diff e a listagem para revisoes validas", () => {
+    expect(changedFiles(repo, base, "HEAD", "src").map((c) => c.path)).toEqual(["one.ts"]);
+    expect(filesAt(repo, "HEAD", "src")).toEqual(["one.ts"]);
+  });
+
+  it("rejeita revisoes que poderiam virar opcoes do git", () => {
+    expect(() => changedFiles(repo, "--output=evil", "HEAD")).toThrow("revisao invalida");
+    expect(() => changedFiles(repo, base, "--output=evil")).toThrow("revisao invalida");
+    expect(() => filesAt(repo, "--output=evil")).toThrow("revisao invalida");
   });
 });

@@ -7422,11 +7422,15 @@ function parseNameStatus(output, prefix = "") {
   }
   return changes.sort((a, b) => compare(a.repoPath, b.repoPath) || compare(a.status, b.status));
 }
+function assertRev(rev) {
+  if (rev.startsWith("-")) throw new Error(`revisao invalida: ${rev}`);
+  return rev;
+}
 function changedFiles(repo, base, head, prefix = "") {
-  return parseNameStatus(git(repo, ["diff", "--name-status", "-z", "-M", `${base}...${head}`]), prefix);
+  return parseNameStatus(git(repo, ["diff", "--name-status", "-z", "-M", "--end-of-options", `${assertRev(base)}...${assertRev(head)}`]), prefix);
 }
 function filesAt(repo, rev, prefix = "") {
-  const args = ["ls-tree", "-r", "--name-only", "-z", rev];
+  const args = ["ls-tree", "-r", "--name-only", "-z", "--end-of-options", assertRev(rev)];
   if (prefix) args.push("--", prefix);
   return git(repo, args).split("\0").filter(Boolean).map((p) => relativeTo(p, prefix)).filter((p) => p !== null && p !== "").sort(compare);
 }
