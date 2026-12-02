@@ -76,13 +76,20 @@ if [[ -n "$GRAPHIFY_PATH" ]]; then
   GRAPHIFY_PATH="$(cd "$(dirname "$GRAPHIFY_PATH")" && pwd)/$(basename "$GRAPHIFY_PATH")"
 fi
 
+write_default() {
+  local name="$1" value="$2"
+  [[ -n "$value" ]] || return 0
+  # %q gera um literal Bash; a atribuicao separada preserva o override do ambiente.
+  printf 'if [ -z "${%s:-}" ]; then %s=%q; fi\nexport %s\n' "$name" "$name" "$value" "$name"
+}
+
 mkdir -p "$HOOKS_DIR"
 {
   echo "#!/usr/bin/env bash"
   echo "$MARKER (gerado por install-hook.sh; remova com install-hook.sh --uninstall)"
-  [[ -n "$PROJECT" ]] && printf 'export TGS_PROJECT="${TGS_PROJECT:-%s}"\n' "$PROJECT"
-  [[ -n "$LANG_NAME" ]] && printf 'export TGS_LANG="${TGS_LANG:-%s}"\n' "$LANG_NAME"
-  [[ -n "$GRAPHIFY_PATH" ]] && printf 'export GRAPHIFY="${GRAPHIFY:-%s}"\n' "$GRAPHIFY_PATH"
+  write_default TGS_PROJECT "$PROJECT"
+  write_default TGS_LANG "$LANG_NAME"
+  write_default GRAPHIFY "$GRAPHIFY_PATH"
   printf 'exec bash %q "$@"\n' "$BIN_DIR/pre-push.sh"
 } > "$HOOK"
 chmod +x "$HOOK"

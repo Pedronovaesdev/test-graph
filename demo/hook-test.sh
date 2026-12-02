@@ -59,6 +59,32 @@ caso "selecao acima de TGS_HOOK_MAX_TESTS" ok "passam do limite" \
 caso "indexador ausente nao trava o push" ok "nao encontrado" "$BUG" GRAPHIFY=/nao/existe/graphify
 caso "TGS_SKIP=1 pula o hook" ok "hook ignorado" "$BUG" TGS_SKIP=1
 
+# Valores passados ao instalador precisam permanecer literais no hook gerado.
+# O teste usa o mesmo repositorio descartavel, sem executar o pre-push aqui.
+payload='$(printf injected)'
+project="project $payload"
+lang="typescript \" $payload"
+graphify_stub="$REPO/graphify $payload"
+mkdir -p "$REPO/$project"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$graphify_stub"
+chmod +x "$graphify_stub"
+(cd "$REPO" && bash "$ROOT_DIR/selector/bin/install-hook.sh" \
+  --project "$project" --lang "$lang" --graphify "$graphify_stub")
+n=$((n + 1))
+if (
+  unset TGS_PROJECT TGS_LANG GRAPHIFY
+  source <(sed '/^exec bash /d' "$REPO/.git/hooks/pre-push")
+  [[ "$TGS_PROJECT" == "$project" && "$TGS_LANG" == "$lang" && "$GRAPHIFY" == "$graphify_stub" ]] || exit 1
+  TGS_PROJECT=override-project TGS_LANG=override-lang GRAPHIFY=override-graphify
+  source <(sed '/^exec bash /d' "$REPO/.git/hooks/pre-push")
+  [[ "$TGS_PROJECT" == override-project && "$TGS_LANG" == override-lang && "$GRAPHIFY" == override-graphify ]]
+); then
+  echo "ok   $n. valores do hook escapados e overrides preservados" >&2
+else
+  echo "FALHOU $n. valores do hook escapados e overrides preservados" >&2
+  failures=$((failures + 1))
+fi
+
 # O bloqueio vale de verdade: a branch com bug nao chegou ao remoto.
 if git -C "$REMOTE" rev-parse --verify --quiet refs/heads/caso-2 >/dev/null; then
   echo "FALHOU: caso-2 (bug) chegou ao remoto" >&2
