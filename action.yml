@@ -7,7 +7,7 @@ branding:
 
 inputs:
   base:
-    description: "Commit de comparacao. Vazio = base do PR (pull_request), base do grupo (merge_group) ou commit anterior ao push. Sem base disponivel, roda a suite completa."
+    description: "Commit de comparacao. Vazio = base do PR (pull_request), base do grupo (merge_group) ou commit anterior ao push. Sem base disponivel, roda a suite completa. pull_request_target nao e suportado."
     required: false
     default: ""
   head:
@@ -56,6 +56,13 @@ outputs:
 runs:
   using: "composite"
   steps:
+    - name: Recusar pull_request_target
+      if: github.event_name == 'pull_request_target'
+      shell: bash
+      run: |
+        echo "::error::Esta Action executa testes do codigo analisado e nao suporta pull_request_target. Use o evento pull_request para testar PRs sem expor segredos ou um token privilegiado."
+        exit 1
+
     # Arvore ja testada: mesmo conteudo (tree do git) que ja passou, com a
     # mesma ferramenta, configuracao e runner. O cache guarda so a chave
     # (lookup-only: nada e baixado). Pega re-runs e rebases sem mudanca de
@@ -146,7 +153,7 @@ runs:
         base="$INPUT_BASE"
         if [ -z "$base" ]; then
           case "$EVENT_NAME" in
-            pull_request|pull_request_target) base="$PR_BASE" ;;
+            pull_request) base="$PR_BASE" ;;
             merge_group) base="$GROUP_BASE" ;;   # todos os PRs do grupo, nao so o ultimo commit
             *) base="$PUSH_BEFORE" ;;
           esac

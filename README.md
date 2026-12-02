@@ -158,6 +158,15 @@ A Action instala o graphify num venv próprio, usa o seletor já empacotado
 do indexador, calcula a base (base do PR, ou o commit anterior ao push), roda a
 seleção e executa os testes. O relatório aparece no **Job Summary** do run.
 
+**Use `pull_request` para testar PRs.** A Action recusa `pull_request_target` logo
+na primeira etapa, inclusive com `dry-run: true` ou `base` explícita. Nesse
+evento, o checkout padrão usa o código da base e pode produzir um diff vazio;
+fazer checkout do head do PR para executar seus testes expõe segredos e um token
+privilegiado a código não confiável. O workflow de exemplo acima usa
+`pull_request` e faz o checkout do merge do PR. A recusa da Action não protege
+etapas anteriores do workflow consumidor; configure o gatilho do próprio job
+como `pull_request`.
+
 > [!TIP]
 > Para Java use `actions/setup-java`; para Python, `actions/setup-python` + `pip install`.
 > A Action não troca a versão da linguagem do seu projeto.
