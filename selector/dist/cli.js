@@ -7458,8 +7458,8 @@ function push(map, key, value) {
   if (list) list.push(value);
   else map.set(key, [value]);
 }
-function edgeKey(e, other) {
-  return `${other}\0${e.relation}\0${e.location ?? ""}`;
+function compareEdge(a, b, endpoint) {
+  return compare(endpoint(a), endpoint(b)) || compare(a.relation, b.relation) || compare(a.location ?? "", b.location ?? "");
 }
 var DependencyGraph = class _DependencyGraph {
   constructor(rawNodes, rawEdges, name = "head") {
@@ -7500,8 +7500,8 @@ var DependencyGraph = class _DependencyGraph {
       if (edge.relation === "method" && !this.classOf.has(target)) this.classOf.set(target, source);
     }
     for (const ids of this.byFile.values()) ids.sort(compare);
-    for (const list of this.outEdges.values()) list.sort((a, b) => compare(edgeKey(a, a.target), edgeKey(b, b.target)));
-    for (const list of this.inEdges.values()) list.sort((a, b) => compare(edgeKey(a, a.source), edgeKey(b, b.source)));
+    for (const list of this.outEdges.values()) list.sort((a, b) => compareEdge(a, b, (e) => e.target));
+    for (const list of this.inEdges.values()) list.sort((a, b) => compareEdge(a, b, (e) => e.source));
   }
   nodes = /* @__PURE__ */ new Map();
   outEdges = /* @__PURE__ */ new Map();
@@ -8034,10 +8034,18 @@ function selectTests(changes, lang, allTests, head, base = null) {
   for (const d of decisions) {
     if (d.forcedTest) offer(d.forcedTest, [0], { kind: "changed-test", seedFile: d.forcedTest, graph: null, steps: [], scope: null });
   }
+  const testsByPrefix = /* @__PURE__ */ new Map();
+  const testsWithPrefix = (prefix) => {
+    const cached = testsByPrefix.get(prefix);
+    if (cached !== void 0) return cached;
+    const matched = universe.filter((t) => t.startsWith(prefix));
+    testsByPrefix.set(prefix, matched);
+    return matched;
+  };
   for (const d of decisions) {
     if (d.dataDir === null) continue;
     const prefix = d.dataDir ? `${d.dataDir}/` : "";
-    const inDir = universe.filter((t) => t.startsWith(prefix));
+    const inDir = testsWithPrefix(prefix);
     if (inDir.length === 0) {
       hits.push({ rule: DATA_FILE_NO_TESTS, path: d.change.path ?? d.change.repoPath, detail: `nenhum teste em ${d.dataDir || "(raiz)"}` });
       return result("full");
@@ -8092,7 +8100,7 @@ function selectTests(changes, lang, allTests, head, base = null) {
         const steps = graph.chain(visited, node);
         const dir = scope.dir ?? dataDirFor(file);
         const verb = scope.dir ? "usa os passos de" : "usa fixtures de";
-        for (const test of universe.filter((t) => t.startsWith(dir ? `${dir}/` : ""))) {
+        for (const test of testsWithPrefix(dir ? `${dir}/` : "")) {
           offer(test, [2, order, steps.length + 1, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: file, scopeVerb: verb });
         }
       }

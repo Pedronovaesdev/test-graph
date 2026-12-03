@@ -84,10 +84,20 @@ export function selectTests(
     if (d.forcedTest) offer(d.forcedTest, [0], { kind: "changed-test", seedFile: d.forcedTest, graph: null, steps: [], scope: null });
   }
 
+  // Cache local desta selecao. A chave e `dir + "/"` ou `""`; a lista segue a ordem do universo.
+  const testsByPrefix = new Map<string, string[]>();
+  const testsWithPrefix = (prefix: string): string[] => {
+    const cached = testsByPrefix.get(prefix);
+    if (cached !== undefined) return cached;
+    const matched = universe.filter((t) => t.startsWith(prefix));
+    testsByPrefix.set(prefix, matched);
+    return matched;
+  };
+
   for (const d of decisions) {
     if (d.dataDir === null) continue;
     const prefix = d.dataDir ? `${d.dataDir}/` : "";
-    const inDir = universe.filter((t) => t.startsWith(prefix));
+    const inDir = testsWithPrefix(prefix);
     if (inDir.length === 0) {
       hits.push({ rule: rules.DATA_FILE_NO_TESTS, path: d.change.path ?? d.change.repoPath, detail: `nenhum teste em ${d.dataDir || "(raiz)"}` });
       return result("full");
@@ -145,7 +155,7 @@ export function selectTests(
         const steps = graph.chain(visited, node);
         const dir = scope.dir ?? rules.dataDirFor(file);
         const verb = scope.dir ? "usa os passos de" : "usa fixtures de";
-        for (const test of universe.filter((t) => t.startsWith(dir ? `${dir}/` : ""))) {
+        for (const test of testsWithPrefix(dir ? `${dir}/` : "")) {
           offer(test, [2, order, steps.length + 1, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: file, scopeVerb: verb });
         }
       }
