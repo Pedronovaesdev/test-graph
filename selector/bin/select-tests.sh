@@ -123,8 +123,9 @@ yaml_scalar_fallback() {
         if [[ "$quote" == "'" && "$rest" == \'* ]]; then
           output+="'"
           rest="${rest:1}"
+        else
+          break
         fi
-        break
       else
         output+="$char"
       fi
