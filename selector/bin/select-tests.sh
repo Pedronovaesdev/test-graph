@@ -2,7 +2,7 @@
 # select-tests.sh: roda so os testes afetados por um diff, explicando o porque.
 #
 #   ./select-tests.sh --base origin/main --head HEAD [--project DIR]
-#                     [--lang typescript|vitest|java|java-gradle|python] [--dry-run] [--format text|json|md]
+#                     [--lang typescript|vitest|angular|java|java-gradle|python] [--dry-run] [--format text|json|md]
 #                     [--out-dir DIR]
 #   ./select-tests.sh --full-suite MOTIVO [--project DIR] [--lang ...]
 #
@@ -11,8 +11,11 @@
 # explicacao -> executa o comando de teste da linguagem.
 #
 # Codigos de saida: 0 = testes ok (ou nada a rodar), 1 = testes falharam,
-# 2 = erro da ferramenta sem como executar testes (ex.: --dry-run, uso invalido).
-# Se a selecao falhar por qualquer motivo, cai para a SUITE COMPLETA: um erro
+# 2 = erro da ferramenta sem como executar testes (ex.: --dry-run, uso invalido,
+# linguagem ambigua ou nao detectada).
+# Linguagem ambigua ou ausente: die (exit 2) antes de indexar. Nao cai no
+# fail-safe e nao vira "nenhum teste afetado".
+# Se a selecao falhar depois disso, cai para a SUITE COMPLETA: um erro
 # da ferramenta nunca deixa de testar.
 #
 # Variaveis de ambiente:
@@ -77,13 +80,14 @@ command -v git >/dev/null 2>&1 || die "git nao encontrado"
 PROJECT="$(cd "$PROJECT" && pwd)"
 git -C "$PROJECT" rev-parse --git-dir >/dev/null 2>&1 || die "$PROJECT nao esta num repositorio git"
 
+# --lang (nome interno ou caminho .yml) tem prioridade total: nao autodetecta
+# e nao avisa ambiguidade. Sem --lang, um unico ecossistema segue; zero ou
+# varios encerram aqui, antes de graphify, grafo, selecao e testes.
+# shellcheck source=detect-language.sh
+source "$SELECTOR_DIR/bin/detect-language.sh"
 if [[ -z "$LANG_NAME" ]]; then
-  if [[ -f "$PROJECT/package.json" ]] && compgen -G "$PROJECT/vitest.config.*" >/dev/null; then LANG_NAME="vitest"
-  elif [[ -f "$PROJECT/package.json" ]]; then LANG_NAME="typescript"
-  elif [[ -f "$PROJECT/pom.xml" ]]; then LANG_NAME="java"
-  elif [[ -f "$PROJECT/build.gradle" || -f "$PROJECT/build.gradle.kts" ]]; then LANG_NAME="java-gradle"
-  elif [[ -f "$PROJECT/pyproject.toml" || -f "$PROJECT/setup.py" || -f "$PROJECT/pytest.ini" ]]; then LANG_NAME="python"
-  else die "nao consegui detectar a linguagem; use --lang"
+  if ! LANG_NAME="$(detect_language "$PROJECT")"; then
+    die "$LANG_NAME"
   fi
 fi
 # --lang aceita um nome (typescript, java...) ou o caminho de um .yml do
@@ -98,6 +102,7 @@ case "$LANG_NAME" in
     LANG_FILE="$SELECTOR_DIR/languages/$LANG_NAME.yml"
     [[ -f "$LANG_FILE" ]] || die "linguagem sem configuracao: $LANG_NAME (crie languages/$LANG_NAME.yml no pacote, ou passe o caminho de um .yml)" ;;
 esac
+log "linguagem: $LANG_NAME"
 
 OUT_DIR="${OUT_DIR:-$PROJECT/.selector-out}"
 mkdir -p "$OUT_DIR"
@@ -192,7 +197,7 @@ default_full_command() {
 run_tests() {
   local cmd="$1"
   log "executando em $PROJECT: $cmd"
-  if (cd "$PROJECT" && eval "$cmd"); then
+  if (cd "$PROJECT" && bash -c "$cmd"); then
     log "testes OK"
     return 0
   fi

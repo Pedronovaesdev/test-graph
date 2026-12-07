@@ -104,3 +104,60 @@ command: "npx cucumber-js --config cucumber.js {files}"
     expect(selectedTests(s)).toEqual(tests);
   });
 });
+
+describe("precedencia isTest, companion e escopo", () => {
+  it("arquivo que e teste e companion entra so como teste", () => {
+    const lang = projectConfig(`extends: typescript
+test_patterns: ["pkg/**/*.steps.tsx", "pkg/**/*.feature"]
+companion_tests:
+  - { source: ".steps.tsx", test: ".feature" }
+scope_files:
+  - { pattern: "pkg/**/*.steps.tsx", dir: "pkg" }
+`);
+    const steps = "pkg/Widget.steps.tsx";
+    const feature = "pkg/Widget.feature";
+    const other = "pkg/Other.feature";
+    const g = graph([`${steps} imports pkg/Widget.tsx`]);
+    const s = selectTests([change("M", "pkg/Widget.tsx")], lang, [steps, feature, other], g);
+    expect(s.mode).toBe("selective");
+    expect(selectedTests(s)).toEqual([steps]);
+    expect(s.tests.get(steps)).toMatchObject({ kind: "dependency", scope: null });
+    expect(s.tests.has(feature)).toBe(false);
+    expect(s.tests.has(other)).toBe(false);
+  });
+
+  it("companion vence o escopo e nao puxa os outros testes da pasta", () => {
+    const lang = projectConfig(`extends: typescript
+test_patterns: ["pkg/**/*.feature"]
+companion_tests:
+  - { source: ".steps.tsx", test: ".feature" }
+scope_files:
+  - { pattern: "pkg/**/*.steps.tsx", dir: "pkg" }
+`);
+    const steps = "pkg/Widget.steps.tsx";
+    const feature = "pkg/Widget.feature";
+    const other = "pkg/Other.feature";
+    const g = graph([`${steps} imports pkg/Widget.tsx`]);
+    const s = selectTests([change("M", "pkg/Widget.tsx")], lang, [feature, other], g);
+    expect(s.mode).toBe("selective");
+    expect(selectedTests(s)).toEqual([feature]);
+    expect(s.tests.get(feature)).toMatchObject({ kind: "dependency", scope: steps, scopeVerb: "usa os passos de" });
+    expect(s.tests.has(other)).toBe(false);
+  });
+
+  it("teste que tambem e arquivo de escopo nao expande a pasta", () => {
+    const lang = projectConfig(`extends: typescript
+test_patterns: ["pkg/**/*.test.ts"]
+scope_files:
+  - { pattern: "pkg/**/*.test.ts", dir: "pkg" }
+`);
+    const widget = "pkg/widget.test.ts";
+    const other = "pkg/other.test.ts";
+    const g = graph([`${widget} imports pkg/widget.ts`]);
+    const s = selectTests([change("M", "pkg/widget.ts")], lang, [widget, other], g);
+    expect(s.mode).toBe("selective");
+    expect(selectedTests(s)).toEqual([widget]);
+    expect(s.tests.get(widget)).toMatchObject({ kind: "dependency", scope: null });
+    expect(s.tests.has(other)).toBe(false);
+  });
+});

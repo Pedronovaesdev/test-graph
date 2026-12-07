@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 # Push novo no mesmo PR cancela a execucao anterior; na main, cada commit roda ate o fim.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -174,28 +177,43 @@ jobs:
             graphify-${{ runner.os }}-${{ env.GRAPHIFY_VERSION }}-
       - name: Definir base do diff
         id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base="${{ github.event.pull_request.base.sha }}"
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$PR_BASE"
           else
-            base="${{ github.event.before }}"
+            base="$BEFORE"
           fi
-          # push de branch nova (before = 000...) ou commit inexistente: usa o pai.
+          if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            base=""
+          fi
           if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            base="$(git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)"
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            echo "sha=" >> "$GITHUB_OUTPUT"
+          else
+            echo "full=false" >> "$GITHUB_OUTPUT"
+            echo "sha=$base" >> "$GITHUB_OUTPUT"
           fi
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
       # Usa o selector/dist/cli.js versionado, como a Action: sem npm ci nem build.
       - name: Testes seletivos
         env:
           TGS_NO_BUILD: "1"
+          PROJECT: ${{ matrix.project }}
+          LANG_NAME: ${{ matrix.lang }}
+          BASE: ${{ steps.base.outputs.sha }}
+          FULL: ${{ steps.base.outputs.full }}
         run: |
           start=$(date +%s)
-          ./select-tests.sh \
-            --project "${{ matrix.project }}" \
-            --lang "${{ matrix.lang }}" \
-            --base "${{ steps.base.outputs.sha }}" \
-            --head HEAD
+          if [ "$FULL" = "true" ]; then
+            ./select-tests.sh --full-suite "sem commit de comparacao confiavel" \
+              --project "$PROJECT" --lang "$LANG_NAME"
+          else
+            ./select-tests.sh --project "$PROJECT" --lang "$LANG_NAME" \
+              --base "$BASE" --head HEAD
+          fi
           echo "$(( $(date +%s) - start ))" > "$RUNNER_TEMP/seconds"
       - name: Guardar tempo e relatorio
         if: always()
