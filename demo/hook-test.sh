@@ -24,14 +24,14 @@ install_args=()
 failures=0
 n=0
 
-# caso <nome> <esperado: ok|bloqueado> <trecho da saida> <mudanca> [env do push...]
+# caso <nome> <esperado: ok|bloqueado> <trecho da saida> <comando> [env do push...]
 caso() {
   local name="$1" expected="$2" needle="$3" change="$4" branch got
   shift 4
   n=$((n + 1))
   branch="caso-$n"
   git -C "$REPO" checkout -q -b "$branch" main
-  commit_change "$REPO" "$name" "$change"
+  commit_change "$REPO" "$name" -- "$change"
   if (cd "$REPO" && env "$@" git push -q origin "$branch") >"$LOG" 2>&1; then got=ok; else got=bloqueado; fi
   git -C "$REPO" checkout -q main
   if [[ "$got" == "$expected" ]] && grep -qF -- "$needle" "$LOG"; then
@@ -43,21 +43,32 @@ caso() {
   fi
 }
 
-BUG="sed -i.bak 's/return a + b/return a - b/' src/utils/math.ts && rm src/utils/math.ts.bak"
+append_math_comment() {
+  echo '// comentario' >> src/utils/math.ts
+}
 
-caso "mudanca com testes passando" ok "testes OK: push liberado" \
-  "echo '// comentario' >> src/utils/math.ts"
-caso "bug pego por um teste selecionado" bloqueado "testes FALHARAM: push bloqueado" "$BUG"
-caso "so documentacao" ok "nenhum teste afetado" \
-  "echo '# notas' > NOTAS.md"
-caso "package.json pede a suite completa" ok "pede a suite completa" \
-  "echo >> package.json"
+inject_math_bug() {
+  replace_and_remove_backup src/utils/math.ts 's/return a + b/return a - b/'
+}
+
+write_notes() {
+  echo '# notas' > NOTAS.md
+}
+
+append_blank_package_json() {
+  echo >> package.json
+}
+
+caso "mudanca com testes passando" ok "testes OK: push liberado" append_math_comment
+caso "bug pego por um teste selecionado" bloqueado "testes FALHARAM: push bloqueado" inject_math_bug
+caso "so documentacao" ok "nenhum teste afetado" write_notes
+caso "package.json pede a suite completa" ok "pede a suite completa" append_blank_package_json
 caso "suite completa com TGS_HOOK_ON_FULL=block" bloqueado "push bloqueado" \
-  "echo >> package.json" TGS_HOOK_ON_FULL=block
+  append_blank_package_json TGS_HOOK_ON_FULL=block
 caso "selecao acima de TGS_HOOK_MAX_TESTS" ok "passam do limite" \
-  "echo '// comentario' >> src/utils/math.ts" TGS_HOOK_MAX_TESTS=1
-caso "indexador ausente nao trava o push" ok "nao encontrado" "$BUG" GRAPHIFY=/nao/existe/graphify
-caso "TGS_SKIP=1 pula o hook" ok "hook ignorado" "$BUG" TGS_SKIP=1
+  append_math_comment TGS_HOOK_MAX_TESTS=1
+caso "indexador ausente nao trava o push" ok "nao encontrado" inject_math_bug GRAPHIFY=/nao/existe/graphify
+caso "TGS_SKIP=1 pula o hook" ok "hook ignorado" inject_math_bug TGS_SKIP=1
 
 # Arvore suja depois do commit: o aviso nao bloqueia o push.
 # coverage/ vem do .gitignore copiado de demo/ts-project.
