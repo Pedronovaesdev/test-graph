@@ -63,15 +63,74 @@ setup_repo() {
   echo "$work"
 }
 
-# commit_change <repo> <mensagem> <comando que altera arquivos>
+# commit_change <repo> <mensagem> -- <comando> [argumentos...]
+# Executa o comando (ou uma funcao) dentro do repositorio e cria o commit.
+# stdout segue para stderr, para nao misturar com a tabela das demos.
 commit_change() {
   local repo="$1" msg="$2"
   shift 2
-  (cd "$repo" && eval "$*" && git add -A && git commit -qm "$msg") >&2
+  if [[ "${1:-}" == "--" ]]; then
+    shift
+  fi
+  [[ "$#" -gt 0 ]] || {
+    printf 'commit_change: comando ausente\n' >&2
+    return 2
+  }
+  (
+    set -euo pipefail
+    cd "$repo"
+    "$@"
+    git add -A
+    git commit -qm "$msg"
+  ) >&2
 }
 
-# json_field <arquivo> <expr JS sobre r> [padrao se o arquivo nao existir]
+# replace_and_remove_backup <arquivo> <expressao-sed>
+# Aplica sed -i.bak e apaga o backup antes do git add.
+replace_and_remove_backup() {
+  local file="$1" expr="$2"
+  sed -i.bak "$expr" "$file"
+  rm -- "${file}.bak"
+}
+
+# json_field <arquivo> <caminho> [padrao se o arquivo nao existir]
+# Caminho de propriedade, sem o prefixo "r." (ex.: summary.selected).
 json_field() {
   [[ -f "$1" ]] || { printf '%s' "${3:-?}"; return 0; }
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(eval(process.argv[2])))' "$1" "$2"
+  node -e '
+const fs = require("fs");
+const blocked = new Set(["__proto__", "prototype", "constructor"]);
+const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const path = process.argv[2];
+const parts = path.split(".").filter(Boolean);
+let value = data;
+for (const part of parts) {
+  if (blocked.has(part)) {
+    throw new Error("caminho JSON proibido: " + part);
+  }
+  if (value === null || typeof value !== "object" || !(part in value)) {
+    throw new Error("campo JSON nao encontrado: " + path);
+  }
+  value = value[part];
+}
+process.stdout.write(String(value));
+' "$1" "$2"
+}
+
+# json_rule_names <arquivo> [padrao se o arquivo nao existir]
+# Chaves de rules_triggered unidas por ", ", na ordem do JSON.
+json_rule_names() {
+  [[ -f "$1" ]] || { printf '%s' "${2:-?}"; return 0; }
+  node -e '
+const fs = require("fs");
+const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+if (data === null || typeof data !== "object" || !("rules_triggered" in data)) {
+  throw new Error("campo JSON nao encontrado: rules_triggered");
+}
+const value = data.rules_triggered;
+if (value === null || typeof value !== "object" || Array.isArray(value)) {
+  throw new Error("rules_triggered nao e objeto");
+}
+process.stdout.write(Object.keys(value).join(", "));
+' "$1"
 }

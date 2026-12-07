@@ -92,8 +92,9 @@ else
 fi
 [[ "$(git rev-parse "$base^{commit}" 2>/dev/null)" == "$target" ]] && exit 0  # nada novo
 
-# Os testes rodam na arvore de trabalho: mudancas nao commitadas entram neles.
-if ! git diff --quiet HEAD -- 2>/dev/null; then
+# status --porcelain inclui mudancas staged, unstaged e arquivos nao rastreados.
+# Arquivos ignorados permanecem fora porque nao usamos --ignored.
+if ! dirty="$(git status --porcelain --untracked-files=normal 2>/dev/null)" || [[ -n "$dirty" ]]; then
   log "aviso: ha mudancas nao commitadas; os testes rodam com elas, nao exatamente com o commit enviado"
 fi
 
@@ -141,7 +142,7 @@ if [[ "$mode" == "full" ]]; then
 fi
 
 log "rodando $count teste(s) em ${TGS_PROJECT:-.}: $cmd"
-if (cd "$PROJECT" && eval "$cmd") </dev/null; then
+if (cd "$PROJECT" && bash -c "$cmd") </dev/null; then
   log "testes OK: push liberado"
   exit 0
 fi

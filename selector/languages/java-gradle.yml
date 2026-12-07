@@ -1,16 +1,8 @@
 # Configuracao de linguagem: Java + JUnit via Gradle (wrapper ./gradlew).
-# Igual ao java.yml, so muda o comando de teste.
+# Herda java.yml. O comando e full_suite_patterns tambem diferem:
+# a base inclui Maven (pom.xml, .mvn) e nao cobre gradlew.
+extends: java
 name: java-gradle
-
-source_patterns:
-  - "**/*.java"
-
-test_patterns:
-  - "src/test/java/**/*Test.java"
-  - "src/test/java/**/*Tests.java"
-  - "src/test/java/**/*IT.java"
-  - "**/src/test/java/**/*Test.java"
-  - "**/src/test/java/**/*Tests.java"
 
 full_suite_patterns:
   - "build.gradle"
@@ -24,21 +16,6 @@ full_suite_patterns:
   - "gradlew.bat"
   - "**/src/main/resources/**"
   - "**/src/test/resources/**"
-
-data_patterns:
-  - "**/fixtures/**"
-
-polymorphic_relations:
-  - implements
-  - inherits
-  - extends
-
-# Spring: @SpringBootTest sobe a aplicacao inteira e costuma chamar a API por
-# URL (mvc.perform(get("/cart/total"))), sem nenhuma aresta no AST ate o
-# controller. Esses testes rodam sempre que algum codigo de producao muda.
-# @WebMvcTest(X.class) e @MockitoBean X nao precisam disso: citam a classe.
-always_run_markers:
-  - SpringBootTest
 
 # --rerun: forca o Gradle a executar mesmo se achar que o task esta "UP-TO-DATE".
 # {each_class:--tests %s} -> --tests CartTest --tests MoneyTest
