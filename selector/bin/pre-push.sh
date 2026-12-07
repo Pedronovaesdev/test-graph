@@ -40,6 +40,23 @@ log() { printf '[test-graph-selector] %s\n' "$*" >&2; }
 # Erro ou duvida da ferramenta: avisa e deixa o push seguir.
 allow() { log "$*"; log "push liberado; o CI roda a verificacao completa."; exit 0; }
 
+full_suite_command() {
+  local lang="${TGS_LANG:-}" cmd
+  if [[ -n "${FULL_SUITE_COMMAND:-}" ]]; then
+    printf '%s\n' "$FULL_SUITE_COMMAND"
+    return 0
+  fi
+  if [[ -z "$lang" ]]; then
+    lang="$("${NODE:-node}" -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(r.language || "");' "$OUT/report.json")" || return 1
+  fi
+  if [[ ( "$lang" == *.yml || "$lang" == *.yaml ) && "$lang" != /* && ! -f "$lang" && -f "$PROJECT/$lang" ]]; then
+    lang="$PROJECT/$lang"
+  fi
+  cmd="$("${NODE:-node}" "$BIN_DIR/../dist/cli.js" full-command --lang "$lang")" || return 1
+  [[ -n "$cmd" ]] || return 1
+  printf '%s\n' "$cmd"
+}
+
 case "$ON_FULL" in warn|run|block) ;; *) allow "TGS_HOOK_ON_FULL invalido: '$ON_FULL' (use warn, run ou block)" ;; esac
 [[ -z "$MAX_TESTS" || "$MAX_TESTS" =~ ^[0-9]+$ ]] || allow "TGS_HOOK_MAX_TESTS invalido: '$MAX_TESTS'"
 
@@ -126,9 +143,11 @@ if [[ "$mode" == "none" ]]; then
   log "nenhum teste afetado: nada a rodar"
   exit 0
 fi
+promoted=0
 if [[ "$mode" == "selective" && -n "$MAX_TESTS" && "$count" -gt "$MAX_TESTS" ]]; then
   log "$count testes passam do limite TGS_HOOK_MAX_TESTS=$MAX_TESTS: tratando como suite completa"
   mode="full"
+  promoted=1
 fi
 if [[ "$mode" == "full" ]]; then
   case "$ON_FULL" in
@@ -137,11 +156,18 @@ if [[ "$mode" == "full" ]]; then
       log "a mudanca pede a suite completa e TGS_HOOK_ON_FULL=block: push bloqueado"
       log "rode a suite e use 'git push --no-verify', ou mude TGS_HOOK_ON_FULL"
       exit 1 ;;
-    *) ;; # run: segue para rodar a suite completa abaixo
+    run)
+      if [[ "$promoted" -eq 1 ]]; then
+        cmd="$(full_suite_command)" || allow "nao consegui obter o comando da suite completa"
+      fi ;;
   esac
 fi
 
-log "rodando $count teste(s) em ${TGS_PROJECT:-.}: $cmd"
+if [[ "$mode" == "full" ]]; then
+  log "rodando a suite completa em ${TGS_PROJECT:-.}: $cmd"
+else
+  log "rodando $count teste(s) em ${TGS_PROJECT:-.}: $cmd"
+fi
 if (cd "$PROJECT" && bash -c "$cmd") </dev/null; then
   log "testes OK: push liberado"
   exit 0
