@@ -141,7 +141,7 @@ if [[ "$mode" == "full" ]]; then
 fi
 
 log "rodando $count teste(s) em ${TGS_PROJECT:-.}: $cmd"
-if (cd "$PROJECT" && eval "$cmd") </dev/null; then
+if (cd "$PROJECT" && bash -c "$cmd") </dev/null; then
   log "testes OK: push liberado"
   exit 0
 fi

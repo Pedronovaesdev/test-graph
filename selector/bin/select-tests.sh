@@ -122,7 +122,7 @@ default_full_command() {
 run_tests() {
   local cmd="$1"
   log "executando em $PROJECT: $cmd"
-  if (cd "$PROJECT" && eval "$cmd"); then
+  if (cd "$PROJECT" && bash -c "$cmd"); then
     log "testes OK"
     return 0
   fi

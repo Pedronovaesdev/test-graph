@@ -178,17 +178,27 @@ export function testCommand(lang: LanguageConfig, tests: string[]): string {
   const prefix = lang.cwd ? `${lang.cwd.replace(/\/+$/, "")}/` : "";
   const relative = tests.map((t) => (prefix && t.startsWith(prefix) ? t.slice(prefix.length) : t));
   const classNames = relative.map((t) => path.posix.basename(t).replace(/\.[^.]+$/, ""));
+  const javaIdentifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+  const usesClasses = lang.command.includes("{classes}") || lang.command.includes("{each_class:");
+  if (usesClasses) {
+    for (let i = 0; i < classNames.length; i += 1) {
+      if (!javaIdentifier.test(classNames[i])) {
+        throw new Error(`nome de classe de teste invalido: ${JSON.stringify(relative[i])}`);
+      }
+    }
+  }
+  const quotedClasses = classNames.map(shellQuote);
   const quoted = relative.map(shellQuote);
   const command = lang.command
     .replace(/\{each_(file|class):([^}]*)\}/g, (_, kind: string, tpl: string) =>
-      (kind === "file" ? quoted : classNames).map((v) => tpl.split("%s").join(v)).join(" "),
+      (kind === "file" ? quoted : quotedClasses).map((v) => tpl.split("%s").join(v)).join(" "),
     )
     .split("{files}")
     .join(quoted.join(" "))
     .split("{files_comma}")
     .join(shellQuote(relative.join(",")))
     .split("{classes}")
-    .join(classNames.join(","));
+    .join(shellQuote(classNames.join(",")));
   return lang.cwd ? `cd ${shellQuote(lang.cwd)} && ${command}` : command;
 }
 
