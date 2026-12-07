@@ -243,3 +243,118 @@ describe("relatorio", () => {
     expect(renderJson(buildReport(shuffled, ctx))).toBe(renderJson(buildReport(selectTests(changes, ts, TESTS, demo()), ctx)));
   });
 });
+
+describe("prefixo repetido", () => {
+  it("snapshots do mesmo diretorio selecionam o mesmo conjunto na mesma ordem", () => {
+    const tests = ["tests/math.test.ts", "tests/ui/menu.test.ts", "tests/ui/button.test.ts"];
+    const one = selectTests([change("M", "tests/ui/__snapshots__/button.test.ts.snap")], ts, tests, demo());
+    const many = selectTests(
+      [change("M", "tests/ui/__snapshots__/menu.test.ts.snap"), change("M", "tests/ui/__snapshots__/button.test.ts.snap")],
+      ts,
+      [...tests].reverse(),
+      demo(),
+    );
+    expect(many.mode).toBe("selective");
+    expect(selectedTests(many)).toEqual(["tests/ui/button.test.ts", "tests/ui/menu.test.ts"]);
+    expect(selectedTests(many)).toEqual(selectedTests(one));
+    expect([...many.tests.keys()]).toEqual(selectedTests(many));
+    expect(many.tests.get("tests/ui/button.test.ts")).toMatchObject({
+      kind: "data-file",
+      seedFile: "tests/ui/__snapshots__/menu.test.ts.snap",
+    });
+    expect(many.tests.get("tests/ui/menu.test.ts")!.seedFile).toBe("tests/ui/__snapshots__/menu.test.ts.snap");
+  });
+
+  it("snapshot e fixture na raiz usam prefixos diferentes", () => {
+    const tests = ["tests/math.test.ts", "tests/ui/button.test.ts"];
+    const s = selectTests(
+      [change("M", "tests/ui/__snapshots__/button.test.ts.snap"), change("M", "fixtures/root.json")],
+      ts,
+      [...tests].reverse(),
+      demo(),
+    );
+    expect(s.mode).toBe("selective");
+    expect(selectedTests(s)).toEqual(["tests/math.test.ts", "tests/ui/button.test.ts"]);
+    expect(s.tests.get("tests/ui/button.test.ts")!.seedFile).toBe("tests/ui/__snapshots__/button.test.ts.snap");
+    expect(s.tests.get("tests/math.test.ts")!.seedFile).toBe("fixtures/root.json");
+  });
+
+  it("o cache de prefixo nao atravessa outra selecao", () => {
+    const snap = change("M", "tests/ui/__snapshots__/button.test.ts.snap");
+    const first = selectTests([snap], ts, ["tests/ui/a.test.ts"], demo());
+    const second = selectTests([snap], ts, ["tests/ui/b.test.ts", "tests/ui/a.test.ts"], demo());
+    expect(selectedTests(first)).toEqual(["tests/ui/a.test.ts"]);
+    expect(selectedTests(second)).toEqual(["tests/ui/a.test.ts", "tests/ui/b.test.ts"]);
+  });
+
+  it("varios nos do mesmo conftest selecionam os mesmos testes na mesma ordem", () => {
+    const tests = ["other/test_other.py", "tests/test_b.py", "tests/unit/test_deep.py", "tests/test_a.py"];
+    const expected = ["tests/test_a.py", "tests/test_b.py", "tests/unit/test_deep.py"];
+    const single = graph(["tests/conftest.py imports_from app/services/cart.py"], "head", tests);
+    const multi = graph(
+      [
+        "tests/conftest.py contains tests/conftest.py#cart",
+        "tests/conftest.py#cart imports_from app/services/cart.py",
+        "tests/conftest.py contains tests/conftest.py#db",
+        "tests/conftest.py#db imports_from app/services/cart.py",
+      ],
+      "head",
+      tests,
+    );
+    const a = selectTests([change("M", "app/services/cart.py")], python, tests, single);
+    const b = selectTests([change("M", "app/services/cart.py")], python, [...tests].reverse(), multi);
+    expect(a.mode).toBe("selective");
+    expect(b.mode).toBe("selective");
+    expect(selectedTests(a)).toEqual(expected);
+    expect(selectedTests(b)).toEqual(expected);
+    expect([...b.tests.keys()]).toEqual(expected);
+    expect(b.tests.get("tests/test_a.py")).toMatchObject({ kind: "dependency", scope: "tests/conftest.py" });
+    expect(b.tests.get("tests/unit/test_deep.py")!.scope).toBe("tests/conftest.py");
+  });
+
+  it("conftests de pastas diferentes mantem o proprio prefixo", () => {
+    const tests = ["tests/test_a.py", "tests/test_b.py", "tests/unit/test_deep.py", "other/test_other.py"];
+    const g = graph(
+      [
+        "tests/conftest.py contains tests/conftest.py#cart",
+        "tests/conftest.py#cart imports_from app/services/cart.py",
+        "tests/unit/conftest.py contains tests/unit/conftest.py#db",
+        "tests/unit/conftest.py#db imports_from app/services/db.py",
+        "tests/unit/conftest.py contains tests/unit/conftest.py#conn",
+        "tests/unit/conftest.py#conn imports_from app/services/db.py",
+      ],
+      "head",
+      tests,
+    );
+    const unit = selectTests([change("M", "app/services/db.py")], python, tests, g);
+    const parent = selectTests([change("M", "app/services/cart.py")], python, [...tests].reverse(), g);
+    expect(unit.mode).toBe("selective");
+    expect(selectedTests(unit)).toEqual(["tests/unit/test_deep.py"]);
+    expect(unit.tests.get("tests/unit/test_deep.py")!.scope).toBe("tests/unit/conftest.py");
+    expect(selectedTests(parent)).toEqual(["tests/test_a.py", "tests/test_b.py", "tests/unit/test_deep.py"]);
+    expect(parent.tests.get("tests/test_b.py")!.scope).toBe("tests/conftest.py");
+    expect([...parent.tests.keys()]).toEqual(selectedTests(parent));
+  });
+
+  it("conftest na raiz usa o prefixo vazio e preserva a ordem", () => {
+    const tests = ["z_test.py", "tests/test_b.py", "tests/test_a.py"];
+    const expected = ["tests/test_a.py", "tests/test_b.py", "z_test.py"];
+    const single = graph(["conftest.py imports_from app/math.py"], "head", tests);
+    const multi = graph(
+      [
+        "conftest.py contains conftest.py#a",
+        "conftest.py#a imports_from app/math.py",
+        "conftest.py contains conftest.py#b",
+        "conftest.py#b imports_from app/math.py",
+      ],
+      "head",
+      tests,
+    );
+    const a = selectTests([change("M", "app/math.py")], python, tests, single);
+    const b = selectTests([change("M", "app/math.py")], python, [...tests].reverse(), multi);
+    expect(selectedTests(a)).toEqual(expected);
+    expect(selectedTests(b)).toEqual(expected);
+    expect([...b.tests.keys()]).toEqual(expected);
+    expect(b.tests.get("z_test.py")).toMatchObject({ kind: "dependency", scope: "conftest.py" });
+  });
+});

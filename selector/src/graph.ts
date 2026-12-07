@@ -93,8 +93,12 @@ function push<T>(map: Map<string, T[]>, key: string, value: T): void {
   else map.set(key, [value]);
 }
 
-function edgeKey(e: Edge, other: string): string {
-  return `${other}\0${e.relation}\0${e.location ?? ""}`;
+/**
+ * Mesma ordem da chave endpoint + NUL + relation + NUL + location,
+ * sem montar essa string a cada comparacao do sort.
+ */
+function compareEdge(a: Edge, b: Edge, endpoint: (edge: Edge) => string): number {
+  return compare(endpoint(a), endpoint(b)) || compare(a.relation, b.relation) || compare(a.location ?? "", b.location ?? "");
 }
 
 export class DependencyGraph {
@@ -142,8 +146,8 @@ export class DependencyGraph {
     }
     for (const ids of this.byFile.values()) ids.sort(compare);
     // Ordenar as listas de adjacencia torna toda iteracao deterministica.
-    for (const list of this.outEdges.values()) list.sort((a, b) => compare(edgeKey(a, a.target), edgeKey(b, b.target)));
-    for (const list of this.inEdges.values()) list.sort((a, b) => compare(edgeKey(a, a.source), edgeKey(b, b.source)));
+    for (const list of this.outEdges.values()) list.sort((a, b) => compareEdge(a, b, (e) => e.target));
+    for (const list of this.inEdges.values()) list.sort((a, b) => compareEdge(a, b, (e) => e.source));
   }
 
   /**
