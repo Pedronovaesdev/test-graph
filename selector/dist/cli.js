@@ -7792,11 +7792,21 @@ function testCommand(lang, tests) {
   const prefix = lang.cwd ? `${lang.cwd.replace(/\/+$/, "")}/` : "";
   const relative = tests.map((t) => prefix && t.startsWith(prefix) ? t.slice(prefix.length) : t);
   const classNames = relative.map((t) => path2.posix.basename(t).replace(/\.[^.]+$/, ""));
+  const javaIdentifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+  const usesClasses = lang.command.includes("{classes}") || lang.command.includes("{each_class:");
+  if (usesClasses) {
+    for (let i = 0; i < classNames.length; i += 1) {
+      if (!javaIdentifier.test(classNames[i])) {
+        throw new Error(`nome de classe de teste invalido: ${JSON.stringify(relative[i])}`);
+      }
+    }
+  }
+  const quotedClasses = classNames.map(shellQuote);
   const quoted = relative.map(shellQuote);
   const command = lang.command.replace(
     /\{each_(file|class):([^}]*)\}/g,
-    (_, kind, tpl) => (kind === "file" ? quoted : classNames).map((v) => tpl.split("%s").join(v)).join(" ")
-  ).split("{files}").join(quoted.join(" ")).split("{files_comma}").join(shellQuote(relative.join(","))).split("{classes}").join(classNames.join(","));
+    (_, kind, tpl) => (kind === "file" ? quoted : quotedClasses).map((v) => tpl.split("%s").join(v)).join(" ")
+  ).split("{files}").join(quoted.join(" ")).split("{files_comma}").join(shellQuote(relative.join(","))).split("{classes}").join(shellQuote(classNames.join(",")));
   return lang.cwd ? `cd ${shellQuote(lang.cwd)} && ${command}` : command;
 }
 function scopeList(raw) {
@@ -8075,26 +8085,30 @@ function selectTests(changes, lang, allTests, head, base = null) {
       const file = graph.sourceFile(node);
       if (!file) continue;
       if (isTest(lang, file)) {
-        const steps = graph.chain(visited, node);
-        offer(file, [2, order, steps.length, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: null });
-      } else if (companionTestFor(lang, file)) {
-        const steps = graph.chain(visited, node);
-        offer(companionTestFor(lang, file), [2, order, steps.length + 1, node], {
+        const steps2 = graph.chain(visited, node);
+        offer(file, [2, order, steps2.length, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps: steps2, scope: null });
+        continue;
+      }
+      const companion = companionTestFor(lang, file);
+      if (companion) {
+        const steps2 = graph.chain(visited, node);
+        offer(companion, [2, order, steps2.length + 1, node], {
           kind: "dependency",
           seedFile: visit.seedFile,
           graph: graph.name,
-          steps,
+          steps: steps2,
           scope: file,
           scopeVerb: "usa os passos de"
         });
-      } else if (scopeFor(lang, file)) {
-        const scope = scopeFor(lang, file);
-        const steps = graph.chain(visited, node);
-        const dir = scope.dir ?? dataDirFor(file);
-        const verb = scope.dir ? "usa os passos de" : "usa fixtures de";
-        for (const test of universe.filter((t) => t.startsWith(dir ? `${dir}/` : ""))) {
-          offer(test, [2, order, steps.length + 1, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: file, scopeVerb: verb });
-        }
+        continue;
+      }
+      const scope = scopeFor(lang, file);
+      if (!scope) continue;
+      const steps = graph.chain(visited, node);
+      const dir = scope.dir ?? dataDirFor(file);
+      const verb = scope.dir ? "usa os passos de" : "usa fixtures de";
+      for (const test of universe.filter((t) => t.startsWith(dir ? `${dir}/` : ""))) {
+        offer(test, [2, order, steps.length + 1, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: file, scopeVerb: verb });
       }
     }
   });
@@ -8186,8 +8200,8 @@ function buildReport(selection, ctx) {
 function headline(r) {
   const { selected, total, saved_percent } = r.summary;
   if (r.mode === "full") return `SUITE COMPLETA: ${total} de ${total} testes (regra de seguranca disparada)`;
-  if (r.mode === "none") return `NENHUM TESTE AFETADO: 0 de ${total} testes (${saved_percent}% economizado)`;
-  return `SELETIVO: ${selected} de ${total} testes (${saved_percent}% economizado)`;
+  if (r.mode === "none") return `NENHUM TESTE AFETADO: 0 de ${total} testes (${saved_percent}% menos testes selecionados)`;
+  return `SELETIVO: ${selected} de ${total} testes (${saved_percent}% menos testes selecionados)`;
 }
 function renderJson(r) {
   return `${JSON.stringify(r, null, 2)}

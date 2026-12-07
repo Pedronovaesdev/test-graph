@@ -22,9 +22,9 @@ esac
 if [[ "$LANG_NAME" == "spring" ]]; then
   # Bug na implementacao que o Spring injeta: so o @SpringBootTest e o teste
   # unitario da classe enxergam (os outros usam mock/lambda).
-  commit_change "$REPO" "bug proposital no preco" "sed -i.bak 's/sku.length() \* 100/sku.length() * 10/' $FILE && rm $FILE.bak"
+  commit_change "$REPO" "bug proposital no preco" -- replace_and_remove_backup "$FILE" 's/sku.length() \* 100/sku.length() * 10/'
 else
-  commit_change "$REPO" "bug proposital em add()" "sed -i.bak 's/return a + b/return a - b/' $FILE && rm $FILE.bak"
+  commit_change "$REPO" "bug proposital em add()" -- replace_and_remove_backup "$FILE" 's/return a + b/return a - b/'
 fi
 
 echo "== Bug injetado em $FILE:" >&2

@@ -185,7 +185,7 @@ deixa a `main` ler o cache de um PR, então o merge na `main` ainda roda de novo
 | `base` | automático | Commit de comparação. Vazio = base do PR (`pull_request`), base do grupo (`merge_group`) ou commit anterior ao push. Sem base disponível (push de branch nova, checkout raso), roda a suíte completa |
 | `head` | `HEAD` | Commit analisado |
 | `project` | `.` | Pasta do projeto dentro do repositório (monorepo) |
-| `lang` | detecta | `typescript`, `angular`, `vitest`, `java`, `java-gradle`, `python`, ou o caminho de um `.yml` do projeto |
+| `lang` | detecta | `typescript`, `angular`, `vitest`, `java`, `java-gradle`, `python`, ou o caminho de um `.yml` do projeto. Vazio autodetecta um único ecossistema; vários arquivos de build exigem `lang` |
 | `dry-run` | `false` | `true` = só seleciona e explica, sem rodar os testes |
 | `graphify-version` | `0.9.90` | Versão do indexador AST |
 | `cache` | `true` | Guarda o cache do graphify entre execuções (só os arquivos alterados são relidos) |
@@ -354,7 +354,7 @@ argumentos e o stdin do git: `bash <test-graph>/selector/bin/pre-push.sh "$@"`.
 | `--base` | obrigatório | Commit/branch de comparação. O diff é `base...head` (desde o merge-base) |
 | `--head` | `HEAD` | Commit analisado. Se for o checkout atual, indexa no lugar; senão usa um worktree |
 | `--project` | `.` | Diretório do projeto (pode ser um subdiretório do repo, ex.: monorepo) |
-| `--lang` | autodetecta | `package.json` + `vitest.config.*` → `vitest`; `package.json` → `typescript`; `pom.xml` → `java`; `build.gradle(.kts)` → `java-gradle`; `pyproject.toml`/`setup.py`/`pytest.ini` → `python`. Angular: `--lang angular` |
+| `--lang` | autodetecta | Um ecossistema: `package.json` → `typescript`; com `vitest.config.*` → `vitest`; com `angular.json` → `angular`; `pom.xml` → `java`; `build.gradle(.kts)` → `java-gradle`; `pyproject.toml`/`setup.py`/`pytest.ini` → `python`. Mais de um: erro (código 2) e é preciso `--lang`. Também aceita um `.yml` |
 | `--dry-run` | — | Só seleciona e explica; não executa testes |
 | `--format` | `text` | Formato impresso no stdout (`text`, `json`, `md`). Os três ficam em `--out-dir` |
 | `--out-dir` | `<projeto>/.selector-out` | Pasta dos relatórios |
@@ -370,7 +370,25 @@ argumentos e o stdin do git: `bash <test-graph>/selector/bin/pre-push.sh "$@"`.
 |---|---|
 | `0` | Testes passaram, ou nada a rodar, ou `--dry-run` |
 | `1` | Testes falharam |
-| `2` | Erro da ferramenta sem como testar (argumento inválido, sem git, fail-safe em `--dry-run`) |
+| `2` | Erro da ferramenta sem como testar (argumento inválido, sem git, linguagem ambígua ou indetectável, fail-safe em `--dry-run`). Ambiguidade sai antes de indexar e não vira "nenhum teste afetado" |
+
+A autodetecção funciona quando há um único ecossistema detectável.
+Projetos híbridos ou com múltiplos arquivos de build devem usar `--lang`.
+
+`package.json` sozinho é TypeScript. `vitest.config.*` e `angular.json` são especializações desse ecossistema Node (não entram junto com `typescript`). Os dois juntos, ou qualquer mistura com Maven, Gradle ou Python, pedem `--lang` e saem com código 2:
+
+```text
+[select-tests] erro: multiplas linguagens detectadas (typescript, java); use --lang para escolher explicitamente
+```
+
+Angular passou a ser autodetectado (`package.json` + `angular.json` → `angular`) quando não há outro ecossistema. Antes, só `--lang angular` selecionava essa configuração.
+
+```bash
+./select-tests.sh --project . --base origin/main --lang java
+./select-tests.sh --project . --base origin/main --lang python
+./select-tests.sh --project . --base origin/main --lang vitest
+./select-tests.sh --project . --base origin/main --lang angular
+```
 
 </details>
 
