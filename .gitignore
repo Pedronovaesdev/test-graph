@@ -22,5 +22,3 @@ demo/.work/
 # IDE
 .idea/
 *.iml
-
-./venv

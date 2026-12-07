@@ -2,7 +2,7 @@
 # select-tests.sh: roda so os testes afetados por um diff, explicando o porque.
 #
 #   ./select-tests.sh --base origin/main --head HEAD [--project DIR]
-#                     [--lang typescript|vitest|java|java-gradle|python] [--dry-run] [--format text|json|md]
+#                     [--lang typescript|vitest|angular|java|java-gradle|python] [--dry-run] [--format text|json|md]
 #                     [--out-dir DIR]
 #   ./select-tests.sh --full-suite MOTIVO [--project DIR] [--lang ...]
 #
@@ -11,8 +11,11 @@
 # explicacao -> executa o comando de teste da linguagem.
 #
 # Codigos de saida: 0 = testes ok (ou nada a rodar), 1 = testes falharam,
-# 2 = erro da ferramenta sem como executar testes (ex.: --dry-run, uso invalido).
-# Se a selecao falhar por qualquer motivo, cai para a SUITE COMPLETA: um erro
+# 2 = erro da ferramenta sem como executar testes (ex.: --dry-run, uso invalido,
+# linguagem ambigua ou nao detectada).
+# Linguagem ambigua ou ausente: die (exit 2) antes de indexar. Nao cai no
+# fail-safe e nao vira "nenhum teste afetado".
+# Se a selecao falhar depois disso, cai para a SUITE COMPLETA: um erro
 # da ferramenta nunca deixa de testar.
 #
 # Variaveis de ambiente:
@@ -77,13 +80,14 @@ command -v git >/dev/null 2>&1 || die "git nao encontrado"
 PROJECT="$(cd "$PROJECT" && pwd)"
 git -C "$PROJECT" rev-parse --git-dir >/dev/null 2>&1 || die "$PROJECT nao esta num repositorio git"
 
+# --lang (nome interno ou caminho .yml) tem prioridade total: nao autodetecta
+# e nao avisa ambiguidade. Sem --lang, um unico ecossistema segue; zero ou
+# varios encerram aqui, antes de graphify, grafo, selecao e testes.
+# shellcheck source=detect-language.sh
+source "$SELECTOR_DIR/bin/detect-language.sh"
 if [[ -z "$LANG_NAME" ]]; then
-  if [[ -f "$PROJECT/package.json" ]] && compgen -G "$PROJECT/vitest.config.*" >/dev/null; then LANG_NAME="vitest"
-  elif [[ -f "$PROJECT/package.json" ]]; then LANG_NAME="typescript"
-  elif [[ -f "$PROJECT/pom.xml" ]]; then LANG_NAME="java"
-  elif [[ -f "$PROJECT/build.gradle" || -f "$PROJECT/build.gradle.kts" ]]; then LANG_NAME="java-gradle"
-  elif [[ -f "$PROJECT/pyproject.toml" || -f "$PROJECT/setup.py" || -f "$PROJECT/pytest.ini" ]]; then LANG_NAME="python"
-  else die "nao consegui detectar a linguagem; use --lang"
+  if ! LANG_NAME="$(detect_language "$PROJECT")"; then
+    die "$LANG_NAME"
   fi
 fi
 # --lang aceita um nome (typescript, java...) ou o caminho de um .yml do
@@ -98,31 +102,102 @@ case "$LANG_NAME" in
     LANG_FILE="$SELECTOR_DIR/languages/$LANG_NAME.yml"
     [[ -f "$LANG_FILE" ]] || die "linguagem sem configuracao: $LANG_NAME (crie languages/$LANG_NAME.yml no pacote, ou passe o caminho de um .yml)" ;;
 esac
+log "linguagem: $LANG_NAME"
 
 OUT_DIR="${OUT_DIR:-$PROJECT/.selector-out}"
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 GRAPH_DIR="$PROJECT/graphify-out"
 
+# Le um escalar YAML simples: quoted strings ou plain, com comentario final.
+yaml_scalar_fallback() {
+  local value="$1" quote char rest output=""
+  while [[ "$value" == [[:space:]]* ]]; do value="${value:1}"; done
+  while [[ "$value" == *[[:space:]] ]]; do value="${value%?}"; done
+
+  if [[ "$value" == \"* || "$value" == \'* ]]; then
+    quote="${value:0:1}"
+    rest="${value:1}"
+    while [[ -n "$rest" ]]; do
+      char="${rest:0:1}"
+      rest="${rest:1}"
+      if [[ "$quote" == '"' && "$char" == '\' && "$rest" == \"* ]]; then
+        output+='"'
+        rest="${rest:1}"
+      elif [[ "$char" == "$quote" ]]; then
+        if [[ "$quote" == "'" && "$rest" == \'* ]]; then
+          output+="'"
+          rest="${rest:1}"
+        else
+          break
+        fi
+      else
+        output+="$char"
+      fi
+    done
+    value="$output"
+  else
+    case "$value" in
+      *' #'*) value="${value%%' #'*}" ;;
+    esac
+  fi
+  printf '%s' "$value"
+}
+
+yaml_field_fallback() {
+  local file="$1" key="$2" line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" == "$key:"* ]] || continue
+    yaml_scalar_fallback "${line#*:}"
+    return 0
+  done < "$file"
+  return 1
+}
+
+fallback_full_command() {
+  local file="$LANG_FILE" level=0 cmd extends dir
+  while [[ "$level" -lt 5 && -f "$file" ]]; do
+    if cmd="$(yaml_field_fallback "$file" full_command)" && [[ -n "$cmd" ]]; then
+      printf '%s\n' "$cmd"
+      return 0
+    fi
+    if ! extends="$(yaml_field_fallback "$file" extends)" || [[ -z "$extends" ]]; then
+      return 1
+    fi
+    if [[ "$extends" == */* || "$extends" == *.yml || "$extends" == *.yaml ]]; then
+      if [[ "$extends" == /* ]]; then
+        file="$extends"
+      else
+        dir="${file%/*}"
+        [[ "$dir" == "$file" ]] && dir="."
+        file="$dir/$extends"
+      fi
+    else
+      file="$SELECTOR_DIR/languages/$extends.yml"
+    fi
+    level=$((level + 1))
+  done
+  return 1
+}
+
 # Comando da suite completa sem depender do seletor (usado no fail-safe).
 default_full_command() {
-  if [[ -n "${FULL_SUITE_COMMAND:-}" ]]; then echo "$FULL_SUITE_COMMAND"; return; fi
-  local cmd base
-  cmd="$(sed -n 's/^full_command: *"\(.*\)" *$/\1/p' "$LANG_FILE")"
-  if [[ -z "$cmd" ]]; then
-    # config do projeto sem full_command proprio: usa o da configuracao herdada
-    base="$(sed -n 's/^extends: *"\{0,1\}\([A-Za-z0-9_-]*\)"\{0,1\} *$/\1/p' "$LANG_FILE")"
-    if [[ -n "$base" && -f "$SELECTOR_DIR/languages/$base.yml" ]]; then
-      cmd="$(sed -n 's/^full_command: *"\(.*\)" *$/\1/p' "$SELECTOR_DIR/languages/$base.yml")"
+  if [[ -n "${FULL_SUITE_COMMAND:-}" ]]; then printf '%s\n' "$FULL_SUITE_COMMAND"; return 0; fi
+  local cmd
+  if command -v "$NODE" >/dev/null 2>&1 && [[ -f "$SELECTOR_DIR/dist/cli.js" ]]; then
+    if cmd="$("$NODE" "$SELECTOR_DIR/dist/cli.js" full-command --lang "$LANG_FILE")" && [[ -n "$cmd" ]]; then
+      printf '%s\n' "$cmd"
+      return 0
     fi
   fi
-  echo "$cmd"
+  log "aviso: nao consegui obter o comando pelo CLI; usando fallback YAML"
+  fallback_full_command
 }
 
 run_tests() {
   local cmd="$1"
   log "executando em $PROJECT: $cmd"
-  if (cd "$PROJECT" && eval "$cmd"); then
+  if (cd "$PROJECT" && bash -c "$cmd"); then
     log "testes OK"
     return 0
   fi
@@ -140,7 +215,7 @@ fail_safe() {
     exit 2
   fi
   local cmd
-  cmd="$(default_full_command)"
+  cmd="$(default_full_command)" || cmd=""
   [[ -n "$cmd" ]] || die "sem comando de suite completa para $LANG_NAME"
   run_tests "$cmd" && exit 0 || exit 1
 }
