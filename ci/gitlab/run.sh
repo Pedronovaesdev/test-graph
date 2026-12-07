@@ -32,7 +32,6 @@ HEAD_REF="${TGS_HEAD:-HEAD}"
 GRAPHIFY_VERSION="${GRAPHIFY_VERSION:-0.9.90}"
 REPORT_DIR="tgs-report"
 CACHE_DIR=".tgs-cache"
-ZERO_SHA="0000000000000000000000000000000000000000"
 
 log() { printf '[test-graph-selector] %s\n' "$*" >&2; }
 
@@ -48,12 +47,13 @@ mkdir -p "$REPORT_DIR"
 TESTED="$CACHE_DIR/tested-trees.txt"
 tree_key=""
 if [[ "${TGS_SKIP_TESTED_TREE:-false}" == "true" && "${TGS_DRY_RUN:-false}" != "true" ]]; then
+  # QUAL-02: logica centralizada em tree-key.sh
   tree_key="$(
-    {
-      git rev-parse "$HEAD_REF^{tree}"
-      printf '%s\n' "$PROJECT" "${TGS_LANG:-}" "$GRAPHIFY_VERSION" "${CI_JOB_IMAGE:-}"
-      cat "$TOOL_DIR/selector/dist/cli.js" "$TOOL_DIR"/selector/languages/*.yml
-    } | git hash-object --stdin
+    HEAD_REF="$HEAD_REF" \
+    PROJECT="$PROJECT" \
+    LANG_INPUT="${TGS_LANG:-}" \
+    GRAPHIFY_VERSION="$GRAPHIFY_VERSION" \
+    bash "$TOOL_DIR/selector/bin/tree-key.sh"
   )"
   if [[ -f "$TESTED" ]] && grep -qxF "$tree_key" "$TESTED"; then
     log "arvore $(git rev-parse --short "$HEAD_REF^{tree}") ja testada com sucesso: nada a rodar"
@@ -85,25 +85,16 @@ if [[ -d "$CACHE_DIR/graphify-out" && ! -d "$PROJECT/graphify-out" ]]; then
 fi
 
 # --- base da comparacao ----------------------------------------------------
-base="${TGS_BASE:-}"
-if [[ -z "$base" ]]; then
-  if [[ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]]; then
-    base="$CI_MERGE_REQUEST_DIFF_BASE_SHA"    # merge request: o merge-base com o destino
-  elif [[ -n "${CI_COMMIT_BEFORE_SHA:-}" && "$CI_COMMIT_BEFORE_SHA" != "$ZERO_SHA" ]]; then
-    base="$CI_COMMIT_BEFORE_SHA"              # push: o commit anterior ao push
-  fi
-fi
-if [[ -n "$base" ]] && ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-  git fetch --quiet origin "$base" 2>/dev/null || true
-fi
-# Sem base confiavel nao ha como saber o que mudou: suite completa.
-# (Comparar com HEAD~1 deixaria de fora os outros commits do push.)
-full_reason=""
-if [[ -z "$base" ]]; then
-  full_reason="sem commit de comparacao (push de branch nova?)"
-elif ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-  full_reason="commit base $base fora do clone (use GIT_DEPTH: 0)"
-fi
+# QUAL-02: logica centralizada em resolve-base.sh
+# shellcheck disable=SC2034
+INPUT_BASE="${TGS_BASE:-}"
+# shellcheck disable=SC2034
+CI_PROVIDER="gitlab"
+# shellcheck source=../../selector/bin/resolve-base.sh
+source "$TOOL_DIR/selector/bin/resolve-base.sh"
+resolve_base
+base="$TGS_BASE_SHA"
+full_reason="$TGS_FULL_REASON"
 
 # --- selecao e execucao ----------------------------------------------------
 if [[ -n "$full_reason" ]]; then

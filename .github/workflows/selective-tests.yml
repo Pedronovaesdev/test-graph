@@ -42,6 +42,11 @@ jobs:
             echo "::error file=selector/dist/cli.js::dist/cli.js desatualizado. Rode 'cd selector && npm run build' e commite o resultado."
             exit 1
           }
+      - name: Testes dos scripts shell
+        run: npm run test:scripts
+      - name: Lint dos scripts shell (shellcheck)
+        working-directory: .
+        run: shellcheck -x -S warning selector/bin/*.sh selector/tests/scripts.test.sh ci/gitlab/run.sh demo/compare.sh demo/hook-test.sh demo/prove-safety.sh select-tests.sh
 
   # Referencia: a suite inteira, sempre.
   full-suite:
@@ -68,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Bit de execucao se perde em commits feitos no Windows.
-      - run: chmod +x select-tests.sh selector/bin/select-tests.sh demo/*.sh demo/*/gradlew
+      - run: chmod +x select-tests.sh selector/bin/*.sh demo/*.sh demo/*/gradlew
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -140,7 +145,7 @@ jobs:
         with:
           fetch-depth: 0 # sem o historico completo o git diff base...head falha
       # Bit de execucao se perde em commits feitos no Windows.
-      - run: chmod +x select-tests.sh selector/bin/select-tests.sh demo/*.sh demo/*/gradlew
+      - run: chmod +x select-tests.sh selector/bin/*.sh demo/*.sh demo/*/gradlew
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -178,24 +183,17 @@ jobs:
       - name: Definir base do diff
         id: base
         env:
-          EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          BEFORE: ${{ github.event.before }}
+          CI_PROVIDER: github
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PULL_REQUEST_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
         run: |
-          if [ "$EVENT" = "pull_request" ]; then
-            base="$PR_BASE"
-          else
-            base="$BEFORE"
-          fi
-          if [ "$base" = "0000000000000000000000000000000000000000" ]; then
-            base=""
-          fi
-          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "full=true" >> "$GITHUB_OUTPUT"
-            echo "sha=" >> "$GITHUB_OUTPUT"
-          else
-            echo "full=false" >> "$GITHUB_OUTPUT"
-            echo "sha=$base" >> "$GITHUB_OUTPUT"
+          # QUAL-02: logica centralizada em resolve-base.sh (mesma do action.yml e GitLab)
+          source selector/bin/resolve-base.sh
+          resolve_base
+          echo "sha=$TGS_BASE_SHA" >> "$GITHUB_OUTPUT"
+          if [ -n "$TGS_FULL_REASON" ]; then
+            echo "full=$TGS_FULL_REASON" >> "$GITHUB_OUTPUT"
           fi
       # Usa o selector/dist/cli.js versionado, como a Action: sem npm ci nem build.
       - name: Testes seletivos
@@ -203,16 +201,21 @@ jobs:
           TGS_NO_BUILD: "1"
           PROJECT: ${{ matrix.project }}
           LANG_NAME: ${{ matrix.lang }}
-          BASE: ${{ steps.base.outputs.sha }}
-          FULL: ${{ steps.base.outputs.full }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          FULL_REASON: ${{ steps.base.outputs.full }}
         run: |
           start=$(date +%s)
-          if [ "$FULL" = "true" ]; then
-            ./select-tests.sh --full-suite "sem commit de comparacao confiavel" \
-              --project "$PROJECT" --lang "$LANG_NAME"
+          if [ -n "$FULL_REASON" ]; then
+            ./select-tests.sh \
+              --full-suite "$FULL_REASON" \
+              --project "$PROJECT" \
+              --lang "$LANG_NAME"
           else
-            ./select-tests.sh --project "$PROJECT" --lang "$LANG_NAME" \
-              --base "$BASE" --head HEAD
+            ./select-tests.sh \
+              --project "$PROJECT" \
+              --lang "$LANG_NAME" \
+              --base "$BASE_SHA" \
+              --head HEAD
           fi
           echo "$(( $(date +%s) - start ))" > "$RUNNER_TEMP/seconds"
       - name: Guardar tempo e relatorio

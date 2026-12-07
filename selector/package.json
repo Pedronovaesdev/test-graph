@@ -38,6 +38,7 @@
     "typecheck": "tsc -p tsconfig.build.json --noEmit",
     "build": "npm run typecheck && esbuild src/cli.ts --bundle --platform=node --target=node18 --outfile=dist/cli.js",
     "test": "jest",
+    "test:scripts": "bash tests/scripts.test.sh",
     "prepack": "npm run build"
   },
   "devDependencies": {
