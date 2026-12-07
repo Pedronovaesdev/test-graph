@@ -159,7 +159,7 @@ Arquivos alterados (1):
 Regras aplicadas:
   [graph-seed] src/utils/math.ts: no grafo do head
 
-SELETIVO: 3 de 6 testes (50% economizado)
+SELETIVO: 3 de 6 testes (50% menos testes selecionados)
 
 Testes selecionados e por que:
   * tests/barrel.test.ts
@@ -256,10 +256,21 @@ ordem certa. (O `select-tests.sh` da raiz é só um atalho de uma linha para ele
 | `--base` | obrigatório | commit de comparação (o diff é `base...head`) |
 | `--head` | `HEAD` | commit analisado |
 | `--project` | `.` | pasta do projeto (pode ser subpasta, em monorepo) |
-| `--lang` | detecta | `package.json` + `vitest.config.*` → vitest; `package.json` → typescript; `pom.xml` → java; `build.gradle` → java-gradle; `pyproject.toml`/`setup.py`/`pytest.ini` → python |
+| `--lang` | detecta | Um único ecossistema na pasta de `--project`. Vários: erro (código 2) e é preciso `--lang`. Nome explícito, `.yml` ou `.yaml` tem prioridade |
 | `--dry-run` | — | só seleciona e explica, não roda testes |
 | `--format` | `text` | `text`, `json` ou `md` no terminal |
 | `--out-dir` | `<projeto>/.selector-out` | onde gravar os relatórios |
+
+**Autodetecção** (somente sem `--lang`), pelos arquivos no diretório de `--project`:
+
+- `package.json` → `typescript`;
+- `package.json` + `vitest.config.*` → `vitest`;
+- `package.json` + `angular.json` → `angular`;
+- `pom.xml` → `java`;
+- `build.gradle` ou `build.gradle.kts` → `java-gradle`;
+- `pyproject.toml`, `setup.py` ou `pytest.ini` → `python`.
+
+Um único ecossistema é autodetectado. Mais de um encerra com código 2 e pede `--lang`. `--lang` explícito tem prioridade: vale o nome interno ou o caminho de um `.yml` / `.yaml`, e a autodetecção não roda.
 
 **O que ele faz, em ordem:**
 
@@ -503,7 +514,7 @@ Um teste pode ser alcançado por vários caminhos. A função `offer` guarda só
   ```
 
 - **`buildReport`** monta o relatório estruturado: contagem (selecionados, total,
-  % economizado), arquivos alterados, regras e quantas vezes cada uma disparou,
+  % de redução na quantidade de testes selecionados), arquivos alterados, regras e quantas vezes cada uma disparou,
   testes com motivo e cadeia, e o comando final (`commandFor`).
 - Três saídas:
   - **`renderText`**: para o log do CI e o terminal;

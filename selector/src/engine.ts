@@ -143,21 +143,25 @@ export function selectTests(
         const steps = graph.chain(visited, node);
         // Prefere: grafo do head, cadeia mais curta, ordem de id (desempate estavel).
         offer(file, [2, order, steps.length, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: null });
-      } else if (companionTestFor(lang, file)) {
+        continue;
+      }
+      const companion = companionTestFor(lang, file);
+      if (companion) {
         // X.steps.tsx alcancado -> roda X.feature (o teste de verdade, em texto).
         const steps = graph.chain(visited, node);
-        offer(companionTestFor(lang, file)!, [2, order, steps.length + 1, node], {
+        offer(companion, [2, order, steps.length + 1, node], {
           kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: file, scopeVerb: "usa os passos de",
         });
-      } else if (scopeFor(lang, file)) {
-        // conftest.py / steps compartilhados: valem para a pasta inteira.
-        const scope = scopeFor(lang, file)!;
-        const steps = graph.chain(visited, node);
-        const dir = scope.dir ?? rules.dataDirFor(file);
-        const verb = scope.dir ? "usa os passos de" : "usa fixtures de";
-        for (const test of testsWithPrefix(dir ? `${dir}/` : "")) {
-          offer(test, [2, order, steps.length + 1, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: file, scopeVerb: verb });
-        }
+        continue;
+      }
+      // conftest.py / steps compartilhados: valem para a pasta inteira.
+      const scope = scopeFor(lang, file);
+      if (!scope) continue;
+      const steps = graph.chain(visited, node);
+      const dir = scope.dir ?? rules.dataDirFor(file);
+      const verb = scope.dir ? "usa os passos de" : "usa fixtures de";
+      for (const test of testsWithPrefix(dir ? `${dir}/` : "")) {
+        offer(test, [2, order, steps.length + 1, node], { kind: "dependency", seedFile: visit.seedFile, graph: graph.name, steps, scope: file, scopeVerb: verb });
       }
     }
   });
