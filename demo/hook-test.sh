@@ -86,7 +86,7 @@ caso_arvore() {
   n=$((n + 1))
   branch="caso-$n"
   git -C "$REPO" checkout -q -b "$branch" main
-  commit_change "$REPO" "$name" "echo '# notas' > NOTAS.md"
+  commit_change "$REPO" "$name" -- write_notes
   if [[ -n "$dirty" ]]; then
     (cd "$REPO" && eval "$dirty")
   fi

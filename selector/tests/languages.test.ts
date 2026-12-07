@@ -85,8 +85,11 @@ describe("vitest herda typescript", () => {
       "**/*.test.tsx",
       "**/*.test.js",
       "**/*.test.jsx",
+      "**/*.test.mjs",
       "**/__tests__/**/*.ts",
       "**/__tests__/**/*.tsx",
+      "**/__tests__/**/*.js",
+      "**/__tests__/**/*.jsx",
     ]);
     expect(lang.testPatterns.some((pattern) => pattern.includes("spec"))).toBe(false);
     expect(lang.fullSuitePatterns).toEqual([
